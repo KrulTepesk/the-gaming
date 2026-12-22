@@ -35,9 +35,9 @@ nav button[aria-current]{color:var(--acc-ink);background:var(--acc);font-weight:
 .ctl button:hover{background:var(--line)}
 .ctl svg{width:16px;height:16px;fill:currentColor}
 #col{display:flex;flex-direction:column;min-width:0;min-height:0}
-main{flex:1;min-height:0;overflow-y:auto;padding:28px 34px 60px}
+main{position:relative;flex:1;min-height:0;overflow-y:auto;padding:28px 34px 60px}
 .topo{display:flex;align-items:end;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.bt{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 16px;border-radius:6px;background:var(--sup2);font-weight:700;white-space:nowrap}
+.bt{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 16px;border-radius:6px;background:var(--sup2);font-weight:700;white-space:nowrap}
 .bt:hover{background:var(--line)}.bt:disabled{opacity:.5;cursor:default}
 .bt.p{background:var(--acc);color:var(--acc-ink)}.bt.p:hover{filter:brightness(1.1)}
 .lk{color:var(--mute);text-decoration:underline;text-underline-offset:3px}.lk:hover{color:var(--ink)}

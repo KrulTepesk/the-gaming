@@ -308,5 +308,5 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   await tenta(async()=>{conf=await call('settings');tema();agora(await call('now_playing'));await loadItens();up=await call('update_state')});
   navega();await tenta(render);faixaUp();
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
-  call('pronto',{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando});
+  call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});
 })();
