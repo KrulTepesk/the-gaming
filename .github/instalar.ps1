@@ -14,7 +14,7 @@ $velha = "$env:LOCALAPPDATA\Programs\Toca"; $dadosV = "$env:LOCALAPPDATA\com.kru
 New-Item -ItemType Directory -Force $velha, $dadosV | Out-Null; Set-Content "$velha\Toca.exe" x
 New-Item 'HKCU:\Software\Toca' -Force | Out-Null; Set-ItemProperty 'HKCU:\Software\Toca' Pasta $velha
 if (-not (Test-Path $run)) { New-Item $run -Force | Out-Null }; Set-ItemProperty $run Toca "`"$velha\Toca.exe`" --bandeja"
-python -c "import sqlite3;c=sqlite3.connect(r'$dadosV\toca.db');c.executescript('CREATE TABLE items(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, alt TEXT, cover TEXT, status TEXT NOT NULL DEFAULT ''quero'', season INTEGER NOT NULL DEFAULT 1, progress REAL NOT NULL DEFAULT 0, total REAL, score REAL, link TEXT, notes TEXT, genres TEXT, minutes INTEGER, fav INTEGER NOT NULL DEFAULT 0, source TEXT, source_id TEXT, md_id TEXT, seasons TEXT, latest_s INTEGER, latest REAL, exe TEXT, created INTEGER NOT NULL, updated INTEGER NOT NULL, finished INTEGER)');c.execute('INSERT INTO items(kind,title,created,updated) VALUES(''jogo'',''Meu jogo'',1,1)');c.commit()"
+python .github/toca.py "$dadosV\toca.db"
 if ($LASTEXITCODE) { throw 'nao criou os dados antigos' }
 
 Confere 'instalou' ((Roda $inst "/S /D=$pasta") -eq 0)
