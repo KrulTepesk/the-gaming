@@ -1,5 +1,20 @@
 [
   {
+    "versao": "0.3.0",
+    "data": "2026-12-22",
+    "titulo": "MyAnimeList, Crunchyroll, Epic Games, Battle.net e tema com a sua imagem",
+    "itens": [
+      {"tipo": "novo", "texto": "Faça um tema com qualquer imagem: ela vira o fundo e as cores do app saem dela. Fica em Ajustes, Aparência."},
+      {"tipo": "novo", "texto": "Traga sua lista de animes e mangás do MyAnimeList pelo nome de usuário, em Ajustes: situação, episódio ou capítulo em que parou e nota."},
+      {"tipo": "novo", "texto": "Lista privada também dá: exporte no site e escolha o arquivo no app."},
+      {"tipo": "novo", "texto": "A ficha de cada anime e mangá tem o botão Ver no MyAnimeList."},
+      {"tipo": "novo", "texto": "Animes que estão na Crunchyroll já vêm com o botão Assistir na Crunchyroll."},
+      {"tipo": "novo", "texto": "O app acha os jogos instalados pela Epic Games, Battle.net e Steam: adicione todos de uma vez e abra direto por aqui."},
+      {"tipo": "novo", "texto": "Horas dos jogos da Steam contam sozinhas, sem escolher o programa."},
+      {"tipo": "correcao", "texto": "Obras importadas como completas não contam mais como terminadas neste ano na Retrospectiva. Quem já trouxe do AniList pode trazer de novo para acertar as datas."}
+    ]
+  },
+  {
     "versao": "0.2.0",
     "data": "2026-12-22",
     "titulo": "Nome novo, atualização pelo app e imagens em tudo",

@@ -70,7 +70,7 @@ pub fn is_browser(app: &str) -> bool {
 
 /// Decide se o que esta tocando e musica (video longo de navegador nao e).
 pub fn counts(s: &Snap, ignored: &str, long: bool) -> bool {
-    if s.title.is_empty() {
+    if s.title.is_empty() || [&s.app, &s.title, &s.artist].iter().any(|x| x.to_lowercase().contains("crunchyroll")) {
         return false;
     }
     if ignored.split('\n').any(|x| !x.is_empty() && x == s.app) {
@@ -149,9 +149,9 @@ pub struct Games {
 
 impl Games {
     /// `procs`: nomes dos programas abertos, em minusculas. Devolve o jogo aberto agora.
-    pub fn tick(&mut self, c: &Connection, now: i64, dt: f64, procs: &[String]) -> rusqlite::Result<Option<i64>> {
+    pub fn tick(&mut self, c: &Connection, now: i64, dt: f64, procs: &[String], steam: Option<&str>) -> rusqlite::Result<Option<i64>> {
         let dt = dt.clamp(0.0, 60.0);
-        let games = db::rows(c, "SELECT id, exe FROM items WHERE kind='jogo' AND COALESCE(exe,'')<>''", &[])?;
+        let games = db::rows(c, "SELECT id, exe, source, source_id FROM items WHERE kind='jogo' AND (COALESCE(exe,'')<>'' OR source='steam')", &[])?;
         let mut cur = None;
         let mut alive = vec![];
         for g in &games {
@@ -160,6 +160,7 @@ impl Games {
                 let e = e.trim().to_lowercase();
                 !e.is_empty() && procs.iter().any(|p| *p == e)
             });
+            let on = on || (g["source"] == "steam" && steam.is_some() && g["source_id"].as_str() == steam);
             if !on {
                 continue;
             }
@@ -232,6 +233,7 @@ mod tests {
         assert!(!counts(&Snap { dur: 0.0, ..y.clone() }, "", false));
         assert!(counts(&Snap { dur: 7200.0, ..y.clone() }, "", true));
         assert!(!counts(&y, "x\nchrome", true));
+        assert!(!counts(&Snap { title: "Episódio 3 - Assista na Crunchyroll".into(), ..y.clone() }, "", true));
     }
     #[test]
     fn conta_jogo() {
@@ -240,13 +242,17 @@ mod tests {
         let mut g = Games::default();
         let on = vec!["league of legends.exe".to_string()];
         for i in 0..20 {
-            assert_eq!(g.tick(&c, 1000 + i * 10, 10.0, &on).unwrap(), Some(id));
+            assert_eq!(g.tick(&c, 1000 + i * 10, 10.0, &on, None).unwrap(), Some(id));
         }
-        assert_eq!(g.tick(&c, 1300, 10.0, &[]).unwrap(), None);
-        g.tick(&c, 1310, 10.0, &on).unwrap();
-        g.tick(&c, 2500, 10.0, &[]).unwrap();
+        assert_eq!(g.tick(&c, 1300, 10.0, &[], None).unwrap(), None);
+        g.tick(&c, 1310, 10.0, &on, None).unwrap();
+        g.tick(&c, 2500, 10.0, &[], None).unwrap();
         let (k, s): (i64, f64) = c.query_row("SELECT COUNT(*), SUM(seconds) FROM sessions", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!((k, s), (1, 190.0));
+        // jogo da Steam sem programa escolhido: vale o que a Steam diz
+        let a = db::save_item(&c, &serde_json::json!({"kind":"jogo","title":"AION 2","source":"steam","source_id":"3393110"})).unwrap();
+        assert_eq!(g.tick(&c, 2510, 10.0, &[], Some("3393110")).unwrap(), Some(a));
+        assert_eq!(g.tick(&c, 2520, 10.0, &[], Some("1")).unwrap(), None);
         let st: String = c.query_row("SELECT status FROM items", [], |r| r.get(0)).unwrap();
         assert_eq!(st, "andamento");
     }

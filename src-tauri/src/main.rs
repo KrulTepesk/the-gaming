@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
 mod db;
+mod stores;
 mod sync;
 mod sys;
 mod tracker;
@@ -70,21 +71,48 @@ async fn search(kind: String, q: String) -> R<Vec<Value>> {
     bg(move || api::search(&kind, q.trim())).await
 }
 
-#[tauri::command]
-async fn import_anilist(app: AppHandle, s: State<'_, App>, user: String) -> R<Value> {
-    let a = s.inner().clone();
+async fn import_with(app: AppHandle, a: App, f: impl FnOnce() -> R<Vec<Value>> + Send + 'static) -> R<Value> {
+    let b = a.clone();
     let r = bg(move || {
-        let l = api::anilist_user(user.trim())?;
-        let mut c = a.db.lock().unwrap();
-        let tx = c.transaction().map_err(e)?;
-        let total = l.len();
-        let novos = l.iter().filter(|i| db::save_item(&tx, i).is_ok()).count();
-        tx.commit().map_err(e)?;
-        Ok(json!({"novos": novos, "total": total}))
+        let l = f()?;
+        let novos = db::import_list(&mut b.db.lock().unwrap(), &l)?;
+        Ok(json!({"novos": novos, "total": l.len()}))
     })
     .await?;
-    spawn_sync(app, s.inner().clone());
+    spawn_sync(app, a);
     Ok(r)
+}
+
+#[tauri::command]
+async fn import_anilist(app: AppHandle, s: State<'_, App>, user: String) -> R<Value> {
+    import_with(app, s.inner().clone(), move || api::anilist_user(user.trim())).await
+}
+
+#[tauri::command]
+async fn import_mal(app: AppHandle, s: State<'_, App>, user: String) -> R<Value> {
+    import_with(app, s.inner().clone(), move || api::mal_items(&api::mal_user(&user)?)).await
+}
+
+/// Lista do arquivo exportado do MyAnimeList, ja lida pela tela.
+#[tauri::command]
+async fn import_mal_file(app: AppHandle, s: State<'_, App>, rows: Vec<api::MalRow>) -> R<Value> {
+    import_with(app, s.inner().clone(), move || api::mal_items(&rows)).await
+}
+
+/// Jogos instalados pela Steam, Epic Games e Battle.net.
+#[tauri::command]
+async fn pc_games() -> R<Vec<Value>> {
+    bg(|| {
+        let mut v = stores::scan();
+        let ids: Vec<i64> = v.iter().filter(|g| g["source"] == "steam").filter_map(|g| g["source_id"].as_str()?.parse().ok()).collect();
+        let caps = api::steam_covers(&ids);
+        for g in v.iter_mut().filter(|g| g["source"] == "steam") {
+            let id: i64 = g["source_id"].as_str().and_then(|x| x.parse().ok()).unwrap_or(0);
+            g["cover"] = json!(caps.get(&id));
+        }
+        Ok(v)
+    })
+    .await
 }
 
 /// Imagens da internet para a pessoa escolher.
@@ -240,6 +268,22 @@ fn set_setting(s: State<App>, k: String, v: String) -> R<()> {
     db::set_setting(&s.db.lock().unwrap(), &k, &v).map_err(e)
 }
 
+/// Imagem de fundo escolhida pela pessoa. Fica so no banco dela, nunca no app.
+#[tauri::command]
+fn get_bg(s: State<App>) -> Option<String> {
+    s.db.lock().unwrap().query_row("SELECT data FROM covers WHERE key='fundo'", [], |r| r.get(0)).ok()
+}
+
+#[tauri::command]
+fn set_bg(s: State<App>, data: Option<String>) -> R<()> {
+    let c = s.db.lock().unwrap();
+    match data {
+        Some(d) if d.starts_with("data:image/") && d.len() < 12_000_000 => c.execute("INSERT INTO covers(key,data) VALUES('fundo',?1) ON CONFLICT(key) DO UPDATE SET data=?1", [d]).map(|_| ()).map_err(e),
+        Some(_) => Err("Essa imagem é grande demais ou não é uma imagem.".into()),
+        None => c.execute("DELETE FROM covers WHERE key='fundo'", []).map(|_| ()).map_err(e),
+    }
+}
+
 #[tauri::command]
 fn autostart(on: bool) -> R<()> {
     if sys::autostart_set(on) { Ok(()) } else { Err("O Windows não deixou mudar isso.".into()) }
@@ -259,8 +303,8 @@ async fn procs() -> R<Vec<String>> {
 #[tauri::command]
 fn open_url(url: String) -> R<()> {
     let u = url.trim();
-    // so endereco de site ou jogo da Steam: nada de abrir programa por aqui
-    if !["https://", "http://", "steam://"].iter().any(|p| u.to_lowercase().starts_with(p)) || u.contains('"') {
+    // so endereco de site ou jogo das lojas: nada de abrir programa por aqui
+    if !["https://", "http://", "steam://", "com.epicgames.launcher://", "battlenet://"].iter().any(|p| u.to_lowercase().starts_with(p)) || u.contains('"') {
         return Err("Esse link não parece um endereço de site.".into());
     }
     if sys::open(u) { Ok(()) } else { Err("Não consegui abrir o link.".into()) }
@@ -325,7 +369,7 @@ fn watch(app: AppHandle, a: App) {
             t_game = Some(Instant::now());
             let p: Vec<String> = sys::procs().iter().map(|x| x.to_lowercase()).collect();
             let c = a.db.lock().unwrap();
-            let g = games.tick(&c, now, gd, &p).unwrap_or(None);
+            let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
             if g != game {
                 game = g;
                 let sem: Option<String> = g.and_then(|id| c.query_row("SELECT exe FROM items WHERE id=?1 AND icon IS NULL", [id], |r| r.get(0)).ok());
@@ -405,8 +449,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .invoke_handler(tauri::generate_handler![
-            items, save_item, del_item, bump, search, import_anilist, agenda, sync_now, now_playing, media_cmd, top, history,
-            hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, autostart,
+            items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
+            hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, get_bg, set_bg, autostart,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
         .setup(|app| {

@@ -71,7 +71,7 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
-    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0")] {
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT")] {
         let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
         if !has {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
@@ -123,9 +123,9 @@ fn to_sql(v: &Value) -> rusqlite::types::Value {
     }
 }
 
-const EDITABLE: [&str; 21] = [
+const EDITABLE: [&str; 22] = [
     "kind", "title", "alt", "cover", "status", "season", "progress", "total", "score", "link",
-    "notes", "genres", "minutes", "fav", "source", "source_id", "seasons", "latest", "latest_s", "exe", "icon",
+    "notes", "genres", "minutes", "fav", "source", "source_id", "seasons", "latest", "latest_s", "exe", "icon", "mal_id",
 ];
 
 /// Cria (sem id) ou altera (com id) um item. So mexe nos campos enviados.
@@ -172,6 +172,34 @@ pub fn save_item(c: &Connection, it: &Value) -> std::result::Result<i64, String>
     )
     .map_err(e)?;
     Ok(id)
+}
+
+/// Guarda uma lista vinda do AniList ou do MyAnimeList. O que ja esta na estante nao muda.
+/// Devolve quantos entraram.
+pub fn import_list(c: &mut Connection, list: &[Value]) -> std::result::Result<usize, String> {
+    let e = |x: rusqlite::Error| x.to_string();
+    let tx = c.transaction().map_err(e)?;
+    let mut novos = 0;
+    for i in list {
+        // 0 = terminou, mas nao se sabe quando: assim nao conta como terminado este ano
+        let fim = i["finished"].as_i64().unwrap_or(0);
+        match save_item(&tx, i) {
+            Ok(id) => {
+                novos += 1;
+                tx.execute("UPDATE items SET finished=?2 WHERE id=?1 AND status='completo'", params![id, fim]).map_err(e)?;
+            }
+            Err(_) => {
+                // ate a 0.2.0, o importado como completo ficava com a data do dia da importacao
+                tx.execute(
+                    "UPDATE items SET mal_id=COALESCE(mal_id,?3), finished=CASE WHEN status='completo' AND ABS(COALESCE(finished,0)-created)<=5 THEN ?4 ELSE finished END
+                     WHERE source=?1 AND source_id=?2",
+                    params![i["source"].as_str(), i["source_id"].as_str(), i["mal_id"].as_str(), fim],
+                ).map_err(e)?;
+            }
+        }
+    }
+    tx.commit().map_err(e)?;
+    Ok(novos)
 }
 
 /// Avanca/volta o progresso e registra no historico.
@@ -315,6 +343,22 @@ mod tests {
         assert_eq!(stats(&c, 0, now() + 10).unwrap()["finished"].as_array().unwrap().len(), 0);
     }
     #[test]
+    fn lista_importada() {
+        let mut c = mem();
+        let velho = save_item(&c, &json!({"kind":"anime","title":"V","source":"anilist","source_id":"1","status":"completo","progress":5})).unwrap();
+        let l = [json!({"kind":"anime","title":"outro nome","source":"anilist","source_id":"1","status":"andamento","mal_id":"9","progress":1}),
+                 json!({"kind":"anime","title":"N","source":"anilist","source_id":"2","status":"completo","finished":1000}),
+                 json!({"kind":"manga","title":"M","source":"mal","source_id":"m3","status":"completo"})];
+        assert_eq!(import_list(&mut c, &l).unwrap(), 2);
+        assert_eq!(import_list(&mut c, &l).unwrap(), 0);
+        let r = rows(&c, "SELECT title, mal_id, progress, finished FROM items ORDER BY id", &[]).unwrap();
+        assert_eq!(r[0], json!({"title":"V","mal_id":"9","progress":5.0,"finished":0}));
+        assert_eq!((r[1]["finished"].clone(), r[2]["finished"].clone()), (json!(1000), json!(0)));
+        // mexer depois nao inventa data
+        save_item(&c, &json!({"id":velho,"score":8})).unwrap();
+        assert!(stats(&c, 500, now() + 9).unwrap()["finished"].as_array().unwrap().len() == 1);
+    }
+    #[test]
     fn imagens() {
         let c = mem();
         init(&c).unwrap(); // abrir de novo nao pode falhar
@@ -350,7 +394,7 @@ mod tests {
     fn abre_banco_da_0_1_0() {
         let c = Connection::open_in_memory().unwrap();
         init(&c).unwrap();
-        c.execute_batch("ALTER TABLE items DROP COLUMN icon; ALTER TABLE items DROP COLUMN img_try; INSERT INTO items(kind,title,created,updated) VALUES('jogo','X',1,1)").unwrap();
+        c.execute_batch("ALTER TABLE items DROP COLUMN icon; ALTER TABLE items DROP COLUMN img_try; ALTER TABLE items DROP COLUMN mal_id; INSERT INTO items(kind,title,created,updated) VALUES('jogo','X',1,1)").unwrap();
         init(&c).unwrap();
         assert_eq!(rows(&c, "SELECT icon, img_try FROM items", &[]).unwrap()[0], json!({"icon": null, "img_try": 0}));
     }

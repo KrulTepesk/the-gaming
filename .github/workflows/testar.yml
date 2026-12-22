@@ -49,6 +49,8 @@ jobs:
         working-directory: src-tauri
         continue-on-error: true
         run: cargo test --locked --release -- --ignored rede --nocapture
+      - name: Acha os jogos da Epic, Battle.net e Steam?
+        run: ./.github/lojas.ps1
       - name: A janela abre, lê a música e conta o jogo?
         run: ./.github/janela.ps1
       - name: A atualização troca o programa e reabre?

@@ -43,8 +43,8 @@ fn anilist(query: &str, vars: Value) -> Result<Value, String> {
     Ok(r["data"].clone())
 }
 
-const MEDIA: &str = "id type format countryOfOrigin episodes chapters duration status genres siteUrl
-  title{romaji english native} coverImage{extraLarge large} nextAiringEpisode{episode airingAt}";
+const MEDIA: &str = "id idMal type format countryOfOrigin episodes chapters duration status genres siteUrl
+  title{romaji english native} coverImage{extraLarge large} nextAiringEpisode{episode airingAt} externalLinks{site url}";
 
 pub fn from_media(m: &Value) -> Value {
     let manga = m["type"] == "MANGA";
@@ -58,15 +58,18 @@ pub fn from_media(m: &Value) -> Value {
     let t = &m["title"];
     let title = t["english"].as_str().or(t["romaji"].as_str()).or(t["native"].as_str()).unwrap_or("?");
     let alt = [&t["romaji"], &t["native"]].iter().filter_map(|x| x.as_str()).find(|x| *x != title);
+    let crunchy = m["externalLinks"].as_array().filter(|_| !manga)
+        .and_then(|l| l.iter().find(|x| x["site"] == "Crunchyroll")).and_then(|x| x["url"].as_str())
+        .map(|u| u.replacen("http://", "https://", 1)).filter(|u| u.starts_with("https://"));
     json!({
-        "kind": kind, "title": title, "alt": alt,
+        "kind": kind, "title": title, "alt": alt, "link": crunchy,
         "cover": m["coverImage"]["extraLarge"].as_str().or(m["coverImage"]["large"].as_str()),
         "total": if manga { m["chapters"].clone() } else { m["episodes"].clone() },
         "minutes": m["duration"], "genres": m["genres"],
         "source": "anilist", "source_id": m["id"].to_string(),
         "latest": m["nextAiringEpisode"]["episode"].as_f64().map(|e| e - 1.0)
             .or(if m["status"] == "FINISHED" && !manga { m["episodes"].as_f64() } else { None }),
-        "info": m["siteUrl"],
+        "info": m["siteUrl"], "mal_id": m["idMal"].as_i64().map(|x| x.to_string()),
     })
 }
 
@@ -219,7 +222,7 @@ pub fn anilist_user(user: &str) -> Result<Vec<Value>, String> {
     let mut out = vec![];
     for t in ["ANIME", "MANGA"] {
         let d = anilist(
-            &format!("query($u:String,$t:MediaType){{MediaListCollection(userName:$u,type:$t){{lists{{isCustomList entries{{status progress score(format:POINT_10_DECIMAL) media{{{MEDIA}}}}}}}}}}}"),
+            &format!("query($u:String,$t:MediaType){{MediaListCollection(userName:$u,type:$t){{lists{{isCustomList entries{{status progress completedAt{{year month day}} score(format:POINT_10_DECIMAL) media{{{MEDIA}}}}}}}}}}}"),
             json!({"u": user, "t": t}),
         ).map_err(|e| if e.contains("404") { "Não achei esse usuário no AniList (ou a lista é privada).".into() } else { e })?;
         for l in d["MediaListCollection"]["lists"].as_array().unwrap_or(&vec![]) {
@@ -236,11 +239,145 @@ pub fn anilist_user(user: &str) -> Result<Vec<Value>, String> {
                     _ => "quero",
                 });
                 m["progress"] = json!(e["progress"].as_f64().unwrap_or(0.0));
+                let d = &e["completedAt"];
+                m["finished"] = json!(day(d["year"].as_i64(), d["month"].as_i64(), d["day"].as_i64()));
                 if e["score"].as_f64().unwrap_or(0.0) > 0.0 {
                     m["score"] = e["score"].clone();
                 }
                 out.push(m);
             }
+        }
+    }
+    Ok(out)
+}
+
+/// Meio-dia do dia dado; None se faltar o ano.
+fn day(y: Option<i64>, m: Option<i64>, d: Option<i64>) -> Option<i64> {
+    let (y, m, d) = (y.filter(|y| *y > 1950)?, m.unwrap_or(1).clamp(1, 12), d.unwrap_or(1).clamp(1, 31));
+    iso(&format!("{y:04}-{m:02}-{d:02}T12:00:00Z"))
+}
+
+/// Uma linha da lista do MyAnimeList, venha ela do site ou do arquivo exportado.
+#[derive(serde::Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct MalRow {
+    pub manga: bool,
+    pub id: i64,
+    pub title: String,
+    pub alt: String,
+    pub tipo: String,
+    pub total: f64,
+    pub progress: f64,
+    pub score: f64,
+    pub status: i64, // 1 vendo, 2 completo, 3 pausado, 4 largado, 6 na fila
+    pub cover: String,
+    pub genres: Vec<String>,
+    pub fim: String, // AAAA-MM-DD ou MM-DD-AA
+}
+
+/// O nome de usuario, mesmo se a pessoa colar o endereco do perfil.
+fn mal_name(s: &str) -> Option<String> {
+    let s = s.trim().split(['?', '#']).next()?.trim_end_matches('/');
+    let n = s.rsplit('/').next()?;
+    (!n.is_empty() && n.len() <= 30 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')).then(|| n.to_string())
+}
+
+pub fn mal_user(user: &str) -> Result<Vec<MalRow>, String> {
+    let user = mal_name(user).ok_or("Escreva só o nome de usuário do MyAnimeList.")?;
+    let u = base("TG_MAL", "https://myanimelist.net");
+    let mut out = vec![];
+    for (lista, k) in [("animelist", "anime"), ("mangalist", "manga")] {
+        for page in 0..40 {
+            let r = done("MyAnimeList", agent().get(&format!("{u}/{lista}/{user}/load.json")).query("status", "7").query("offset", &(page * 300).to_string()).call())
+                .map_err(|e| if e.contains("erro 40") { "Não achei esse usuário no MyAnimeList, ou a lista é privada. Se for privada, use o arquivo exportado.".into() } else { e })?;
+            let l = r.as_array().cloned().unwrap_or_default();
+            let n = l.len();
+            out.extend(l.iter().map(|e| mal_row(e, k)));
+            if n < 300 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(800));
+        }
+    }
+    Ok(out)
+}
+
+fn mal_row(e: &Value, k: &str) -> MalRow {
+    let f = |s: &str| &e[format!("{k}_{s}").as_str()];
+    // titulo como "86" vem como numero
+    let t = |v: &Value| v.as_str().map(String::from).unwrap_or_else(|| if v.is_number() { v.to_string() } else { String::new() });
+    let manga = k == "manga";
+    let re = &e[if manga { "is_rereading" } else { "is_rewatching" }];
+    MalRow {
+        manga,
+        id: f("id").as_i64().unwrap_or(0),
+        title: t(f("title")),
+        alt: t(f(if manga { "english" } else { "title_eng" })),
+        tipo: t(f("media_type_string")),
+        total: f(if manga { "num_chapters" } else { "num_episodes" }).as_f64().unwrap_or(0.0),
+        progress: e[if manga { "num_read_chapters" } else { "num_watched_episodes" }].as_f64().unwrap_or(0.0),
+        score: e["score"].as_f64().unwrap_or(0.0),
+        status: if re.as_i64() == Some(1) { 1 } else { e["status"].as_i64().unwrap_or(6) },
+        // a versao grande da imagem fica no mesmo endereco, sem o tamanho e sem a assinatura
+        cover: t(f("image_path")).split('?').next().unwrap_or("").replace("/r/192x272", ""),
+        genres: e["genres"].as_array().map(|g| g.iter().map(|x| t(&x["name"])).collect()).unwrap_or_default(),
+        fim: t(&e["finish_date_string"]),
+    }
+}
+
+fn mal_date(s: &str) -> Option<i64> {
+    let p: Vec<i64> = s.split('-').filter_map(|x| x.parse().ok()).collect();
+    match p[..] {
+        [y, m, d] if y > 1950 => day(Some(y), Some(m), Some(d)),
+        [a, b, y] if s.len() == 8 => {
+            let (m, d) = if a > 12 { (b, a) } else { (a, b) };
+            day(Some(if y > 60 { 1900 + y } else { 2000 + y }), Some(m), Some(d))
+        }
+        _ => None,
+    }
+}
+
+/// Junta o que veio do MyAnimeList com o AniList (de onde saem agenda, avisos e capas).
+/// O que o AniList nao tem entra assim mesmo, com os dados do MyAnimeList.
+pub fn mal_items(rows: &[MalRow]) -> Result<Vec<Value>, String> {
+    let mut out = vec![];
+    for manga in [false, true] {
+        let l: Vec<&MalRow> = rows.iter().filter(|r| r.manga == manga && r.id > 0).collect();
+        let muitos = l.len() > 1000;
+        for ch in l.chunks(50) {
+            let ids: Vec<i64> = ch.iter().map(|r| r.id).collect();
+            let q = format!("query($i:[Int],$t:MediaType){{Page(perPage:50){{media(idMal_in:$i,type:$t){{{MEDIA}}}}}}}");
+            let v = json!({"i": ids, "t": if manga { "MANGA" } else { "ANIME" }});
+            let mut r = anilist(&q, v.clone());
+            for _ in 0..2 {
+                if !r.as_ref().is_err_and(|e| e.contains("esperar")) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(35)); // o limite do AniList zera a cada minuto
+                r = anilist(&q, v.clone());
+            }
+            let media = r?["Page"]["media"].as_array().cloned().unwrap_or_default();
+            for r in ch {
+                let mut m = match media.iter().find(|m| m["idMal"] == json!(r.id)) {
+                    Some(m) => from_media(m),
+                    None => json!({
+                        "kind": match (manga, r.tipo.as_str()) { (true, "Manhua") => "manhua", (true, "Manhwa") => "manhwa", (true, _) => "manga", (_, "Movie") => "filme", _ => "anime" },
+                        "title": if r.alt.is_empty() { &r.title } else { &r.alt },
+                        "alt": Some(&r.title).filter(|_| !r.alt.is_empty() && r.alt != r.title),
+                        "cover": Some(&r.cover).filter(|c| c.starts_with("https://")),
+                        "total": Some(r.total).filter(|t| *t > 0.0), "genres": r.genres,
+                        "source": "mal", "source_id": format!("{}{}", if manga { "m" } else { "a" }, r.id), "mal_id": r.id.to_string(),
+                    }),
+                };
+                m["status"] = json!(match r.status { 1 => "andamento", 2 => "completo", 3 => "pausado", 4 => "largado", _ => "quero" });
+                m["progress"] = json!(r.progress);
+                m["finished"] = json!(mal_date(&r.fim));
+                if r.score > 0.0 {
+                    m["score"] = json!(r.score);
+                }
+                out.push(m);
+            }
+            std::thread::sleep(Duration::from_millis(if muitos { 2200 } else { 700 }));
         }
     }
     Ok(out)
@@ -337,6 +474,21 @@ mod tests {
         assert_eq!(iso(""), None);
     }
     #[test]
+    fn myanimelist() {
+        assert_eq!(mal_name(" https://myanimelist.net/profile/Krul_1?x=2 ").as_deref(), Some("Krul_1"));
+        assert_eq!(mal_name("nome com espaco"), None);
+        assert_eq!(mal_date("10-27-02"), iso("2002-10-27T12:00:00Z"));
+        assert_eq!(mal_date("27-10-98"), iso("1998-10-27T12:00:00Z"));
+        assert_eq!(mal_date("2024-05-01"), iso("2024-05-01T12:00:00Z"));
+        assert_eq!((mal_date("0000-00-00"), mal_date("")), (None, None));
+        let r = mal_row(&json!({"status":2,"score":9,"is_rewatching":"","num_watched_episodes":11,"anime_title":86,"anime_title_eng":"","anime_num_episodes":11,"anime_id":41457,
+            "genres":[{"id":1,"name":"Action"}],"anime_image_path":"https://cdn.myanimelist.net/r/192x272/images/anime/1/2.webp?s=ab","anime_media_type_string":"TV","finish_date_string":null}), "anime");
+        assert_eq!((r.title.as_str(), r.id, r.status, r.progress, r.genres.len()), ("86", 41457, 2, 11.0, 1));
+        assert_eq!(r.cover, "https://cdn.myanimelist.net/images/anime/1/2.webp");
+        let m = mal_row(&json!({"status":1,"is_rereading":0,"num_read_chapters":14,"manga_title":"X","manga_english":"Y","manga_num_chapters":0,"manga_id":3,"manga_media_type_string":"Manhua"}), "manga");
+        assert_eq!((m.manga, m.alt.as_str(), m.progress, m.tipo.as_str()), (true, "Y", 14.0, "Manhua"));
+    }
+    #[test]
     fn nomes() {
         assert_eq!(norm("AION 2"), norm("Aion2"));
         assert_eq!(norm("Pokémon: Já!"), "pokémonjá");
@@ -346,7 +498,7 @@ mod tests {
     #[ignore]
     fn rede() {
         let mut ruim = vec![];
-        for (k, q, a) in [("anime", "Frieren", ""), ("manhua", "Tales of Demons and Gods", ""), ("serie", "Severance", ""), ("jogo", "AION 2", ""), ("jogo", "League of Legends", ""),
+        for (k, q, a) in [("anime", "One Piece", ""), ("manhua", "Tales of Demons and Gods", ""), ("serie", "Severance", ""), ("jogo", "AION 2", ""), ("jogo", "League of Legends", ""),
             ("filme", "Interstellar", ""), ("musica", "Numb", "Linkin Park"), ("album", "Meteora", "Linkin Park"), ("artista", "LiSA", "")] {
             match images(k, q, a) {
                 Ok(v) if v.iter().any(|x| x["exact"] == true) => println!("ok   {k} {q}: {} imagens", v.len()),
@@ -364,6 +516,17 @@ mod tests {
             }
             x => println!("ERRO AniList: {x:?}"),
         }
+        // One Piece e 86, do jeito que vem do MyAnimeList
+        let r = |id| MalRow { id, title: "x".into(), status: 1, ..Default::default() };
+        match mal_items(&[r(21), r(41457)]) {
+            Ok(v) if v.iter().all(|x| x["source"] == "anilist") => println!("ok   MyAnimeList ligado ao AniList: {} e {}; Crunchyroll: {} e {}", v[0]["title"], v[1]["title"], v[0]["link"], v[1]["link"]),
+            x => { println!("ERRO MyAnimeList para AniList: {x:?}"); ruim.push("mal-anilist") }
+        }
+        match mal_user("Xinil") {
+            Ok(v) => println!("ok   lista do MyAnimeList: {} obras", v.len()),
+            Err(e) => { println!("ERRO lista do MyAnimeList: {e}"); ruim.push("mal") }
+        }
+        println!("usuario errado: {:?}", mal_user("zz_nao_existe_99x").map(|v| v.len()));
         let t = crate::db::now();
         println!("agenda do AniList: {:?}", anilist_sync(&[21], t - 8 * 86400, t + 14 * 86400).map(|(m, a)| (m.len(), a.len())));
         assert!(ruim.is_empty(), "falharam: {ruim:?}");
@@ -376,5 +539,8 @@ mod tests {
         assert_eq!(m("MANGA", "JP", "MANGA")["kind"], "manga");
         assert_eq!(m("ANIME", "JP", "MOVIE")["kind"], "filme");
         assert_eq!(m("ANIME", "JP", "TV")["latest"], json!(7.0));
+        let l = json!([{"site":"Twitter","url":"https://t"},{"site":"Crunchyroll","url":"http://www.crunchyroll.com/x"}]);
+        assert_eq!(from_media(&json!({"id":5,"type":"ANIME","title":{"romaji":"R"},"externalLinks":l}))["link"], "https://www.crunchyroll.com/x");
+        assert!(from_media(&json!({"id":5,"type":"MANGA","title":{"romaji":"R"},"externalLinks":l}))["link"].is_null());
     }
 }

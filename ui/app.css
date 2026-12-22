@@ -142,3 +142,21 @@ button.capa.edita::after{font-size:15px}
 .imgs span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.25;margin-top:5px;color:var(--mute)}
 .ou{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
 .nov{padding:0;list-style:none}.nov li{padding:7px 0 7px 92px;position:relative}.nov b{position:absolute;left:0;color:var(--mute);font-weight:500}
+
+/* fundo com a imagem da pessoa: nitida no alto, escurecendo para o texto ficar legivel */
+#fundo{display:none;position:fixed;inset:0;z-index:-1;background:var(--bg) center 20%/cover no-repeat}
+#fundo::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) calc(var(--veu,45%) - 10%),transparent),color-mix(in srgb,var(--bg) calc(var(--veu,45%) + 32%),transparent) 62%)}
+.cf #fundo{display:block}
+html.cf{background:var(--bg)}
+.cf body{background:none}
+.cf aside{background:color-mix(in srgb,var(--side) 82%,transparent)}
+.cf :is(.toca,.chips button,.vazio,.jogo,.sorteio,input:not([type=checkbox]),select,textarea,.dia:first-child){background-color:color-mix(in srgb,var(--sup) 90%,transparent)}
+.cf .chips button[aria-pressed=true]{background:var(--ink)}
+.cf .semana{background:color-mix(in srgb,var(--bg) 72%,transparent)}
+.cf .aj,.cf .duas,.cf .barras,.cf .lista{background:color-mix(in srgb,var(--bg) 66%,transparent);box-shadow:0 0 0 14px color-mix(in srgb,var(--bg) 66%,transparent);border-radius:2px}
+.cf :is(.duas,.aj) .lista{background:none;box-shadow:none}
+.cf .aj{max-width:760px;margin-top:16px}
+.cf main>p,.cf .topo>p,.cf #grade>p,.cf main>h1,.cf .topo>h1,.cf main>h2,.cf .livro .tit,.cf .grandes{text-shadow:0 1px 10px var(--bg),0 0 3px var(--bg)}
+.cf main .mute{color:color-mix(in srgb,var(--mute) 55%,var(--ink))}
+.fundoop{display:flex;gap:16px;align-items:center;margin-top:16px;flex-wrap:wrap}.fundoop img{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:4px}
+input[type=range]{accent-color:var(--acc);padding:0;border:0;background:none!important;width:170px;min-height:24px}

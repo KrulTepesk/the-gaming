@@ -8,7 +8,7 @@ Depois de instalado, as versões novas chegam pelo próprio app.
 
 ## Para quem mexe no código
 
-- `src-tauri/src`: `db.rs` (banco e estatísticas), `tracker.rs` (contagem de música e jogo), `sync.rs` (agenda, avisos e imagens), `api.rs` (AniList, TVmaze, Steam, MangaDex, Deezer, Wikipédia), `sys.rs` (Windows), `update.rs` (atualização)
+- `src-tauri/src`: `db.rs` (banco e estatísticas), `tracker.rs` (contagem de música e jogo), `sync.rs` (agenda, avisos e imagens), `api.rs` (AniList, MyAnimeList, TVmaze, Steam, MangaDex, Deezer, Wikipédia), `sys.rs` (Windows), `update.rs` (atualização)
 - `ui`: a tela, em HTML, CSS e JS puros
 - `instalador/instalador.nsi`: o instalador
 

@@ -44,8 +44,8 @@ pub fn run(db: &Mutex<Connection>, only: Option<i64>) -> Vec<String> {
                     let sid = s(i, "source_id");
                     if let Some(m) = media.iter().find(|m| m["source_id"] == sid.as_str()) {
                         let _ = c.execute(
-                            "UPDATE items SET total=COALESCE(?2,total), latest=COALESCE(?3,latest) WHERE id=?1",
-                            params![id(i), m["total"].as_f64(), m["latest"].as_f64()],
+                            "UPDATE items SET total=COALESCE(?2,total), latest=COALESCE(?3,latest), mal_id=COALESCE(?4,mal_id), link=COALESCE(link,?5) WHERE id=?1",
+                            params![id(i), m["total"].as_f64(), m["latest"].as_f64(), m["mal_id"].as_str(), m["link"].as_str()],
                         );
                     }
                     for a in air.iter().filter(|a| a.id == sid) {

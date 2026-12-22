@@ -25,7 +25,7 @@ async hoje(){
   const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
   if(!itens.length)return`<h1>${data}</h1><div class="vazio" style="margin-top:28px"><h2 style="margin:0">Sua estante está vazia</h2>
     <p>Adicione o que você está vendo, lendo e jogando. O The Gaming guarda onde você parou e avisa quando sai coisa nova.</p>
-    <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="ir-anilist">Trazer do AniList</button></div></div>${semana(dias,ag)}`;
+    <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="ir-anilist">Trazer do MyAnimeList ou AniList</button></div></div>${semana(dias,ag)}`;
   return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
   ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
   <h2>Continuar</h2>${and.length?`<div class="fila">${and.map(livro).join('')}</div>`:'<p class="mute">Nada em andamento. Abra algo da estante e marque o primeiro episódio ou capítulo.</p>'}
@@ -87,19 +87,27 @@ async ajustes(){
   const ck=(k,on)=>`<input type="checkbox" data-c="${k}" aria-label="${k}" ${on?'checked':''}>`;
   const op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
   const sem=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
-  return`<h1>Ajustes</h1><div class="aj"><h2>Aparência</h2>${chips(TEMA,conf.tema||'','tema')}
+  return`<h1>Ajustes</h1><div class="aj"><h2>Aparência</h2>${chips({...TEMA,...(fundo?{img:'Minha imagem'}:{})},conf.tema||'','tema')}
+  <div class="fundoop">${fundo?`<img src="${fundo}" alt="Sua imagem de fundo">`:''}<div><div class="linha"><label class="bt ${fundo?'':'p'}" style="cursor:pointer">${fundo?'Trocar imagem de fundo':'Fazer um tema com uma imagem'}<input type="file" id="ffundo" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${fundo?'<button class="lk" data-a="semfundo">Tirar</button>':''}</div>
+  ${fundo?`<div class="linha" style="margin-top:12px;gap:18px"><label class="linha"><input type="checkbox" data-c="comfundo" ${conf.comfundo!=='0'?'checked':''}> Mostrar no fundo</label><label class="linha">Força <input type="range" id="forca" min="10" max="95" value="${+(conf.forca??55)}"></label></div>`:'<p class="mute" style="margin-top:8px;font-size:14px">A imagem vira o fundo e as cores do app saem dela. Também dá para copiar uma imagem e apertar Ctrl+V nesta tela.</p>'}</div></div>
   <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
   <h2>Rotina</h2>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}
   <h2>Música</h2>${op('Contar vídeos longos do navegador','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1'))}
   ${apps.map(a=>op(esc(appNome(a)),'Contar o que toca neste programa.',`<input type="checkbox" data-app="${esc(a)}" aria-label="Contar ${esc(appNome(a))}" ${ig.includes(a)?'':'checked'}>`)).join('')}
   ${hd.length?op('Marcadas como “não é música”',hd.slice(0,8).map(x=>esc(x.title)).join(', ')+(hd.length>8?'…':''),'<button class="bt" data-a="desocultar">Voltar a contar todas</button>'):''}
-  <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do AniList</b><p>A lista precisa estar pública. O que já está na estante não muda.</p></div><form id="fa" class="linha"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
+  <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do MyAnimeList</b><p>A lista precisa estar pública. O que já está na estante não muda.</p></div><form class="linha" data-l="mal"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" style="width:150px"><button class="bt">Trazer</button></form></div>
+  <div class="op"><div><b>Lista do MyAnimeList por arquivo</b><p>Para lista privada: <button class="lk" data-a="malexp">exporte no site</button> (anime e mangá, um de cada vez) e escolha o arquivo aqui.</p></div><label class="bt" style="cursor:pointer" id="fmalb">Escolher arquivo<input type="file" id="fmal" accept=".xml,.gz" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
+  <div class="op"><div><b>Trazer minha lista do AniList</b><p>Também precisa estar pública.</p></div><form class="linha" data-l="anilist"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
+  ${op('Jogos deste PC','Acha o que está instalado pela Steam, Epic Games e Battle.net.','<button class="bt" data-a="jogospc">Procurar jogos</button>')}
+  ${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll. O site não deixa trazer o histórico.','')}
   ${op('Cópia de segurança','Salva tudo num arquivo na pasta Downloads.','<button class="bt" data-a="exportar">Salvar cópia</button>')}${op('Restaurar uma cópia','Troca tudo o que está aqui pelo que está no arquivo.','<label class="bt" style="cursor:pointer">Escolher arquivo<input type="file" id="fi" accept=".json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>')}
   ${op('Agenda e novidades',syncing?'Atualizando agora…':conf.sync_at?`Atualizada ${new Date(conf.sync_at*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.${conf.sync_err?' '+esc(conf.sync_err):''}`:'Ainda não atualizou.',`<button class="bt" data-a="sync" ${syncing?'disabled':''}>Atualizar agora</button>`)}
   <h2>Versão ${esc(conf.version)}</h2>${op('Atualizações',up?.new?`A ${esc(up.new.versao)} já está disponível.`:up?.err?esc(up.err):`Procuro versão nova a cada 5 minutos.${up?.checked?` Última vez: ${new Date(up.checked*1000).toLocaleTimeString('pt-BR',{timeStyle:'short'})}.`:''}`,up?.new?'<button class="bt p" data-a="atualizar">Atualizar agora</button>':'<button class="bt" data-a="procurar">Procurar atualização</button>')}${op('Novidades','O que mudou em cada versão.','<button class="bt" data-a="novidades">Ver novidades</button>')}
-  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, TVmaze (CC BY-SA), MangaDex, Steam, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
+  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, MyAnimeList, TVmaze (CC BY-SA), MangaDex, Steam, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
 }};
 const dias=s=>{const h=parseInt(s.replace('.',''));return s.includes(' h')&&h>=48?pl(Math.round(h/24),'dia','dias'):s};
+const ONDE=[['crunchyroll.com','Assistir na Crunchyroll'],['com.epicgames.launcher:','Jogar pela Epic Games'],['battlenet:','Jogar pela Battle.net'],['steam:','Jogar pela Steam'],['netflix.com','Assistir na Netflix'],['primevideo.com','Assistir no Prime Video']];
+const irPara=i=>ONDE.find(([k])=>(i.link||'').toLowerCase().includes(k))?.[1]||(i.kind==='jogo'?'Jogar':'Continuar');
 const appNome=a=>{const l=a.toLowerCase();for(const[k,n]of[['spotify','Spotify'],['chrome','Chrome'],['msedge','Edge'],['firefox','Firefox'],['308046b0af4a39cb','Firefox'],['opera','Opera'],['brave','Brave'],['zunemusic','Media Player'],['deezer','Deezer'],['vlc','VLC']])if(l.includes(k))return n;return a.replace(/\.exe$/i,'').split('!')[0]};
 const edT=x=>`data-t="musica" data-id="${x.id??x.track}" data-q="${esc(x.title)}" data-ar="${esc(x.artist)}"`;
 const faixaLi=(x,n)=>`<div class="li"><span class="pos num">${n}</span>${mini(x,'musica',edT(x))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist||'Artista não informado')}</span></div><span class="num mute">${n1(x.plays)}×</span><button class="x" data-a="ocultar" data-id="${x.id}">Não é música</button></div>`;
@@ -130,7 +138,7 @@ function sortear(){
   if(!c.length){e.innerHTML='<p>Nada da estante cabe nisso. Tente mais tempo ou “Tanto faz”.</p>';return}
   let r=Math.random()*c.reduce((a,x)=>a+x.p,0),x=c[0];for(const y of c){r-=y.p;if(r<=0){x=y;break}}
   const {i,n,m}=x,w=i.kind==='jogo'?`Uma sessão de ${dur(T*60)}`:i.kind==='filme'?`O filme inteiro, ${dur(m*60)}`:`${pl(n,read(i)?'capítulo':'episódio',read(i)?'capítulos':'episódios')}, uns ${dur(n*m*60)}`;
-  e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${i.link?`<button class="bt p" data-a="ir" data-id="${i.id}">${i.kind==='jogo'?'Jogar':'Continuar'}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
+  e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${i.link?`<button class="bt p" data-a="ir" data-id="${i.id}">${irPara(i)}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
 }
 
 /* ---------- janela de adicionar ---------- */
@@ -140,6 +148,17 @@ const cab=t=>`<div class="topo"><h1>${t}</h1><button class="fechar" data-a="fech
 function add(){
   abre(`${cab('Adicionar à estante')}${chips(KIND,ad.kind,'ad-k')}<form id="bus" class="linha" style="margin-top:14px"><input name="q" value="${esc(ad.q)}" placeholder="Nome ${ad.kind==='serie'?'da série':'do '+KIND[ad.kind].toLowerCase()}" aria-label="Nome" style="flex:1" autofocus><button class="bt p">Buscar</button></form><div id="res"></div>
   <p style="margin-top:20px"><button class="lk" data-a="manual">Não achou? Adicione na mão</button></p>`);$('#bus input').focus();
+  if(ad.kind==='jogo'&&!ad.q)jogosPc();
+}
+/* o mesmo jogo ja na estante, vindo de outro lugar */
+const limpo=t=>(t||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
+const igual=x=>itens.find(i=>i.source===x.source&&i.source_id===x.source_id)||itens.find(i=>i.kind==='jogo'&&limpo(i.title)===limpo(x.title));
+async function jogosPc(){
+  const eu=++nb,r=$('#res');r.innerHTML='<p class="mute" style="margin-top:18px">Procurando os jogos instalados…</p>';
+  try{const l=await call('pc_games');if(eu!==nb||!$('#res'))return;ad.res=l;const novos=l.filter(x=>!igual(x)).length;
+    $('#res').innerHTML=l.length?`<div class="topo" style="align-items:center;margin:20px 0 0"><h2 style="margin:0">Instalados neste PC</h2>${novos>1?`<button class="bt p" data-a="todos">Adicionar os ${novos}</button>`:''}</div><div class="res">${l.map((x,n)=>{const t=igual(x),lig=t&&(!t.link||!t.exe&&x.exe);return`<div class="k-jogo"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}</div><small class="mute">${esc(x.loja)}</small>${lig?`<button class="bt" data-a="liga" data-n="${n}">Ligar ao da estante</button>`:t?'<button class="bt" disabled>Na estante</button>':`<button class="bt" data-a="pega" data-n="${n}">Adicionar</button>`}</div>`}).join('')}</div>`
+    :'<p class="mute" style="margin-top:18px">Não achei jogos da Steam, Epic Games ou Battle.net neste PC. Busque pelo nome.</p>';
+  }catch(e){if(eu===nb&&$('#res'))$('#res').innerHTML=''}
 }
 let nb=0;
 async function buscar(){
@@ -155,8 +174,8 @@ function ficha(i){
   const fa=faltam(i);
   abre(`${cab(novo?'Adicionar na mão':esc(i.title))}<form id="fic" class="ficha k-${i.kind}"><div><button type="button" class="capa edita" id="fcapa" data-a="fimg" aria-label="Trocar imagem">${capa(i)}</button>
   <button type="button" class="bt" data-a="fimg" style="width:100%;margin-top:12px">Trocar imagem</button>
-  ${i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${j?'Jogar':'Continuar'}</button>`:''}</div>
-  <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}</p>
+  ${i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
+  <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}${i.id&&i.mal_id?` · <button type="button" class="lk" data-a="vermal" data-id="${i.id}">Ver no MyAnimeList</button>`:''}</p>
   <div class="campos">${inp('title','Título','w6','required')}
   ${novo?`<label>Tipo<select name="kind">${Object.entries(KIND).map(([k,t])=>`<option value="${k}" ${k===i.kind?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
   <label>Situação<select name="status">${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${k===i.status?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -189,10 +208,23 @@ async function salvaFicha(fo){
   }
   $('#dlg').close();await loadItens();render();aviso(i.id?'Salvo.':`${o.title} entrou na estante.`);
 }
-async function reduz(file){
+async function reduz(file,larg=480){
   let im;try{im=await createImageBitmap(file)}catch{throw'Não consegui abrir essa imagem. Tente JPG, PNG ou WebP.'}
-  const k=Math.min(1,480/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;
+  const k=Math.min(1,larg/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;
   c.getContext('2d').drawImage(im,0,0,c.width,c.height);const j=c.toDataURL('image/webp',.86);return j.startsWith('data:image/webp')?j:c.toDataURL('image/png');
+}
+
+/* ---------- listas de fora ---------- */
+async function trouxe(p){const r=await p;await loadItens();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
+/* arquivo exportado do MyAnimeList (.xml ou .xml.gz) */
+async function leMal(file){
+  const b=new Uint8Array(await file.arrayBuffer()),gz=b[0]===31&&b[1]===139;
+  const x=await(gz?new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))):new Response(b)).text();
+  const d=new DOMParser().parseFromString(x,'text/xml'),l=[...d.querySelectorAll('myanimelist > anime, myanimelist > manga')];
+  if(d.querySelector('parsererror')||!l.length)throw'Esse arquivo não parece uma lista exportada do MyAnimeList.';
+  const S={'watching':1,'reading':1,'completed':2,'on-hold':3,'dropped':4};
+  return l.map(e=>{const m=e.tagName==='manga',g=n=>e.querySelector(n)?.textContent.trim()||'',st=g('my_status');
+    return{manga:m,id:+g(m?'manga_mangadb_id':'series_animedb_id')||0,title:g(m?'manga_title':'series_title'),tipo:g('series_type'),total:+g(m?'manga_chapters':'series_episodes')||0,progress:+g(m?'my_read_chapters':'my_watched_episodes')||0,score:+g('my_score')||0,status:S[st.toLowerCase()]||+st||6,fim:g('my_finish_date')}});
 }
 
 /* ---------- trocar imagem ---------- */
@@ -217,7 +249,7 @@ async function buscaImg(){
 }
 async function usaImg(u){const f=im.fim;await f(u);$('#dlg2').close();aviso(u?'Imagem trocada.':'O app vai procurar a imagem de novo.')}
 const usaArq=async a=>usaImg(await reduz(a));
-document.addEventListener('paste',e=>{if(!$('#dlg2').open)return;const a=[...e.clipboardData?.items||[]].find(x=>x.type.startsWith('image/'))?.getAsFile();if(a){e.preventDefault();tenta(()=>usaArq(a))}});
+document.addEventListener('paste',e=>{const nf=pag==='ajustes'&&!$('#dlg').open;if(!$('#dlg2').open&&!nf)return;const a=[...e.clipboardData?.items||[]].find(x=>x.type.startsWith('image/'))?.getAsFile();if(a){e.preventDefault();tenta(()=>$('#dlg2').open?usaArq(a):usaFundo(a))}});
 
 /* ---------- atualizacao ---------- */
 let up=null,upFora='';
@@ -245,7 +277,10 @@ const A={
   depois(){upFora=up.new.versao;faixaUp()},novas:()=>abre(cab('Novidades')+lista(up.new)+'<button class="bt p" data-a="atualizar2" style="margin-top:18px">Atualizar agora</button>'),
   atualizar2(){$('#dlg').close();return A.atualizar()},novidades,
   async procurar(b){b.disabled=true;b.textContent='Procurando…';upFora='';up=await call('check_update');faixaUp();await render();aviso(up.new?`Saiu a versão ${up.new.versao}.`:up.err||'Você já está na versão mais nova.')},ficha:b=>ficha(item(b.dataset.id)),manual:()=>ficha({kind:ad.kind,title:$('#bus input').value,status:'andamento',season:1,progress:0}),
-  async pega(b){const x={...ad.res[b.dataset.n]};delete x.info;b.disabled=true;x.status='quero';
+  jogospc(){ad.kind='jogo';ad.q='';add()},
+  async liga(b){const x=ad.res[b.dataset.n],t=igual(x);await call('save_item',{item:{id:t.id,link:t.link||x.link,exe:t.exe||x.exe,cover:t.cover||x.cover||null}});b.disabled=true;b.textContent='Na estante';await loadItens();render();aviso(`${t.title} ligado à ${x.loja}.`)},
+  async todos(b){b.disabled=true;let n=0;for(const x of ad.res)if(!igual(x)){const{loja,...y}=x;try{await call('save_item',{item:{...y,status:'quero'}});n++}catch{}}await loadItens();render();jogosPc();aviso(`${pl(n,'jogo entrou','jogos entraram')} na estante.`)},
+  async pega(b){const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status='quero';
     try{const id=await call('save_item',{item:x});b.textContent='Na estante';await loadItens();render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
   async mais(b){const i=item(b.dataset.id),p=proximo(i);if(!p)return;const old={...i};
     await call('bump',{id:i.id,...p});await loadItens();await render();
@@ -258,8 +293,11 @@ const A={
   async desocultar(){for(const x of await call('hidden_tracks'))await call('hide_track',{id:x.id,hidden:false});render()},
   async deltask(b){await call('del_task',{id:+b.dataset.id});render()},
   async tema(b){conf.tema=b.dataset.v;await call('set_setting',{k:'tema',v:conf.tema});tema();render()},
+  async semfundo(){await call('set_bg',{data:null});fundo=cores=null;if(conf.tema==='img'){conf.tema='';await call('set_setting',{k:'tema',v:''})}tema();render();aviso('Imagem de fundo tirada.')},
   async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O The Gaming vai abrir junto com o Windows.')},
   async exportar(){const p=await call('export',{name:`the-gaming-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
+  malexp:()=>call('open_url',{url:'https://myanimelist.net/panel.php?go=export'}),
+  vermal(b){const i=item(b.dataset.id);return call('open_url',{url:`https://myanimelist.net/${read(i)?'manga':'anime'}/${i.mal_id}`})},
   sync:()=>call('sync_now'),'ir-anilist':async()=>{await vai('ajustes');$('#anil').scrollIntoView({block:'center'});$('#anil input').focus()},
   async mid(b){if(!await call('media_cmd',{player:tocando.app,cmd:b.dataset.v}))aviso('O player não aceitou esse comando.')},
 };
@@ -271,22 +309,52 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='iurl')return usaImg(t.u.value.trim());
   if(t.id==='fic')return salvaFicha(t);
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
-  if(t.id==='fa'){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{const r=await call('import_anilist',{user:t.u.value});await loadItens();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:'Tudo dessa lista já estava na estante.')}finally{b.disabled=false;b.textContent='Trazer'}}
+  if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
-document.addEventListener('input',e=>{if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
+document.addEventListener('input',e=>{if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
 document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   if(t.id==='f-st'||t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
   else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
   else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
-  else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v}
+  else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema()}
   else if(t.dataset.s){await call('set_setting',{k:t.dataset.s,v:t.value});conf[t.dataset.s]=t.value}
   else if(t.dataset.app!==undefined){const s=new Set((conf.ignored||'').split('\n').filter(Boolean));t.checked?s.delete(t.dataset.app):s.add(t.dataset.app);conf.ignored=[...s].join('\n');await call('set_setting',{k:'ignored',v:conf.ignored})}
+  else if(t.id==='forca')await call('set_setting',{k:'forca',v:t.value});
+  else if(t.id==='ffundo'&&t.files[0]){const a=t.files[0];t.value='';await usaFundo(a)}
   else if(t.id==='iarq'&&t.files[0])await usaArq(t.files[0]);
-  else if(t.id==='fi'&&t.files[0]){const x=await t.files[0].text();t.value='';aviso('Isso troca tudo o que está no app.','Restaurar',()=>tenta(async()=>{await call('import',{text:x});conf=await call('settings');tema();await loadItens();await render();aviso('Cópia restaurada.')}))}
+  else if(t.id==='fmal'&&t.files[0]){const fs=[...t.files],b=$('#fmalb');b.style.pointerEvents='none';b.style.opacity=.5;aviso('Lendo a lista. Pode levar um minuto.');
+    try{const rows=(await Promise.all(fs.map(leMal))).flat();await trouxe(call('import_mal_file',{rows}))}finally{t.value='';b.style.cssText='cursor:pointer'}}
+  else if(t.id==='fi'&&t.files[0]){const x=await t.files[0].text();t.value='';aviso('Isso troca tudo o que está no app.','Restaurar',()=>tenta(async()=>{await call('import',{text:x});conf=await call('settings');await leFundo();tema();await loadItens();await render();aviso('Cópia restaurada.')}))}
 })});
 
 /* ---------- moldura ---------- */
-const tema=()=>document.documentElement.dataset.tema=conf.tema||'';
+let fundo=null,cores=null;
+function tema(){
+  const r=document.documentElement,img=conf.tema==='img'&&fundo&&cores;r.dataset.tema=img?'img':conf.tema==='img'?'':conf.tema||'';
+  for(const k of['bg','side','sup','sup2','line','ink','mute','acc','acc-ink'])img?r.style.setProperty('--'+k,cores[k]):r.style.removeProperty('--'+k);
+  r.style.colorScheme=img?(cores.claro?'light':'dark'):'';
+  const com=fundo&&conf.comfundo!=='0';r.classList.toggle('cf',!!com);$('#fundo').style.backgroundImage=com?`url(${fundo})`:'';
+  r.style.setProperty('--veu',(100-+(conf.forca??55))+'%');
+}
+/* tira da imagem a cor de destaque e o tom do fundo */
+async function tiraCores(url){
+  const i=new Image();i.src=url;await i.decode();
+  const c=document.createElement('canvas');c.width=96;c.height=54;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(i,0,0,96,54);
+  const d=x.getImageData(0,0,96,54).data,H=[...Array(24)].map(()=>({p:0,h:0}));let L=0,mr=0,mg=0,mb=0,n=d.length/4;
+  const hsl=(r,g,b)=>{r/=255;g/=255;b/=255;const M=Math.max(r,g,b),m=Math.min(r,g,b),l=(M+m)/2,k=M-m;if(!k)return[0,0,l];const s=k/(1-Math.abs(2*l-1));let h=M===r?(g-b)/k%6:M===g?(b-r)/k+2:(r-g)/k+4;return[(h*60+360)%360,s,l]};
+  for(let q=0;q<d.length;q+=4){const[r,g,b]=[d[q],d[q+1],d[q+2]],[h,s]=hsl(r,g,b),cr=(Math.max(r,g,b)-Math.min(r,g,b))/255;L+=(.3*r+.59*g+.11*b)/255;mr+=r;mg+=g;mb+=b;
+    if(cr>.16){const o=H[Math.floor(((h+7.5)%360)/15)],w=cr*cr;o.p+=w;o.h+=((h+7.5)%360)*w}}
+  const t=H.reduce((a,b)=>b.p>a.p?b:a),claro=L/n>.6,ha=t.p>.4?(t.h/t.p-7.5+360)%360:null,[hm,sm]=hsl(mr/n,mg/n,mb/n),sb=Math.min(sm,.2)*100;
+  const f=(h,s,l)=>`hsl(${Math.round(h)} ${Math.round(s)}% ${l}%)`,b=ls=>f(hm,sb,ls);
+  const v=claro?{bg:b(93),side:b(88),sup:b(97),sup2:b(100),line:b(76),ink:b(12),mute:b(36),acc:ha===null?b(20):f(ha,68,38),'acc-ink':'#fff'}
+    :{bg:b(6),side:b(4),sup:b(11),sup2:b(17),line:b(25),ink:b(94),mute:b(68),acc:ha===null?b(88):f(ha,76,62),'acc-ink':b(5)};
+  return{...v,claro};
+}
+async function leFundo(){fundo=await call('get_bg');try{cores=fundo?await tiraCores(fundo):null}catch{fundo=cores=null}}
+async function usaFundo(arq){
+  const u=await reduz(arq,2560);cores=await tiraCores(u);await call('set_bg',{data:u});fundo=u;conf.tema='img';conf.comfundo='1';
+  await call('set_setting',{k:'tema',v:'img'});await call('set_setting',{k:'comfundo',v:'1'});tema();await render();aviso('Tema feito com a sua imagem.');
+}
 function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===pag?'aria-current="page"':''}>${t}</button>`).join('')}
 async function vai(p){pag=p;f.q='';navega();await render();$('#main').scrollTop=0;$('#main').focus()}
 let nr=0;
@@ -305,7 +373,7 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select'))return;await render()}));
   await L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
   await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
-  await tenta(async()=>{conf=await call('settings');tema();agora(await call('now_playing'));await loadItens();up=await call('update_state')});
+  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state')});
   navega();await tenta(render);faixaUp();
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
   call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});

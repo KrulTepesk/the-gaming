@@ -1,6 +1,6 @@
 [package]
 name = "thegaming"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "The Gaming - sua central de animes, mangas, series, jogos e musica"
 

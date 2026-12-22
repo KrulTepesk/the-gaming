@@ -212,6 +212,54 @@ mod imp {
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, path, name, REG_SZ.0, Some(d.as_ptr() as _), (d.len() * 2) as u32).is_ok() }
     }
 
+    fn reg_get(root: HKEY, path: &str, name: &str) -> Option<String> {
+        let (p, n) = (HSTRING::from(path), HSTRING::from(name));
+        let mut b = [0u16; 2048];
+        let mut len = (b.len() * 2) as u32;
+        unsafe { RegGetValueW(root, &p, &n, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut len)).ok().ok()? };
+        let n = (len as usize / 2).saturating_sub(1).min(b.len());
+        Some(String::from_utf16_lossy(&b[..n]))
+    }
+
+    /// (nome, comando de desinstalar) dos programas do Windows.
+    pub fn installed_apps() -> Vec<(String, String)> {
+        let mut v = vec![];
+        for (root, path) in [
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+            (HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+            (HKEY_CURRENT_USER, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        ] {
+            let mut k = HKEY::default();
+            if unsafe { RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k) }.is_err() {
+                continue;
+            }
+            for i in 0.. {
+                let mut b = [0u16; 256];
+                let mut n = b.len() as u32;
+                if unsafe { RegEnumKeyExW(k, i, Some(windows::core::PWSTR(b.as_mut_ptr())), &mut n, None, None, None, None) }.is_err() {
+                    break;
+                }
+                let sub = format!("{path}\\{}", String::from_utf16_lossy(&b[..n as usize]));
+                if let (Some(nome), Some(cmd)) = (reg_get(root, &sub, "DisplayName"), reg_get(root, &sub, "UninstallString")) {
+                    v.push((nome, cmd));
+                }
+            }
+            unsafe { let _ = RegCloseKey(k); }
+        }
+        v
+    }
+
+    pub fn steam_dir() -> Option<std::path::PathBuf> {
+        reg_get(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath").map(Into::into)
+    }
+
+    /// Numero do jogo da Steam aberto agora (a propria Steam anota isso no registro).
+    pub fn steam_running() -> Option<String> {
+        let (mut v, mut n) = (0u32, 4u32);
+        unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Valve\\Steam"), w!("RunningAppID"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)).ok().ok()? };
+        (v != 0).then(|| v.to_string())
+    }
+
     /// Da nome e icone aos avisos do Windows.
     pub fn register(icon: &str) {
         let k = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AUMID}"));
@@ -275,6 +323,12 @@ mod imp {
     pub fn media_cmd(_: &str, _: &str) -> bool { false }
     pub fn procs() -> Vec<String> { vec!["League of Legends.exe".into(), "chrome.exe".into(), "svchost.exe".into()] }
     pub fn proc_icon(_: &str) -> Option<String> { Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==".into()) }
+    pub fn installed_apps() -> Vec<(String, String)> {
+        let u = |i: &str| format!("\"C:\\x\\Blizzard Uninstaller.exe\" --lang=ptBR --uid={i} --displayname=\"x\"");
+        vec![("Diablo IV".into(), u("fenris")), ("Overwatch".into(), u("prometheus"))]
+    }
+    pub fn steam_dir() -> Option<std::path::PathBuf> { std::env::var("TG_STEAM_DIR").ok().map(Into::into) }
+    pub fn steam_running() -> Option<String> { None }
     pub fn wait_pid(pid: u32) { for _ in 0..100 { if !std::path::Path::new(&format!("/proc/{pid}/exe")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) } }
     pub fn open(u: &str) -> bool { println!("abrir {u}"); true }
     pub fn register(_: &str) {}
