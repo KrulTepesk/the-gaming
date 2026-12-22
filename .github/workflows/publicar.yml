@@ -1,0 +1,96 @@
+# Publica uma versão nova do The Gaming.
+#
+# 1. Aumente a versão no src-tauri/Cargo.toml e escreva as novidades no topo do changelog.json.
+# 2. Aba Actions > "Publicar versão" > Run workflow > digite a versão (ex.: 0.3.0),
+#    ou envie uma tag "vX.Y.Z".
+#
+# O GitHub testa, compila, cria a Release e atualiza o versao.json. Os apps abertos
+# percebem em até 5 minutos e mostram o botão de atualizar.
+
+name: Publicar versão
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: "Versão nova (ex.: 0.3.0)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency: publicar
+
+jobs:
+  versao:
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        name: Conferir a versão
+        env:
+          DIGITADA: ${{ inputs.versao }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          v = (os.environ["DIGITADA"] or os.environ["GITHUB_REF_NAME"]).strip().lstrip("v")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", v):
+              sys.exit(f"::error::Versão inválida: {v}")
+          if json.load(open("changelog.json", encoding="utf-8"))[0]["versao"] != v:
+              sys.exit(f"::error::Coloque a versão {v} no topo do changelog.json antes de publicar.")
+          try:
+              atual = json.load(open("versao.json", encoding="utf-8"))["versao"]
+          except FileNotFoundError:
+              atual = "0.0.0"
+          if [*map(int, v.split("."))] <= [*map(int, atual.split("."))]:
+              sys.exit(f"::error::A versão {v} não é maior que a publicada ({atual}).")
+          open(os.environ["GITHUB_OUTPUT"], "a").write(f"v={v}\n")
+          PY
+
+  testar:
+    needs: versao
+    uses: ./.github/workflows/testar.yml
+    with:
+      versao: ${{ needs.versao.outputs.v }}
+
+  publicar:
+    needs: [versao, testar]
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ needs.versao.outputs.v }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main}
+      - uses: actions/download-artifact@v4
+        with: {name: programa, path: out}
+      - uses: actions/download-artifact@v4
+        with: {name: instalador, path: out}
+      - name: Notas e aviso de versão
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          v = os.environ["V"]
+          e = next(x for x in json.load(open("changelog.json", encoding="utf-8")) if x["versao"] == v)
+          tipo = {"novo": "Novo", "melhoria": "Melhoria", "correcao": "Correção", "aviso": "Atenção"}
+          sha = hashlib.sha256(open("out/TheGaming.exe", "rb").read()).hexdigest()
+          linhas = [f"## {e['titulo']}", ""] + [f"- **{tipo.get(i['tipo'], i['tipo'])}:** {i['texto']}" for i in e["itens"]]
+          linhas += ["", "Baixe o **TheGaming-Instalador.exe** para instalar. Quem já usa a 0.2.0 ou mais nova atualiza pelo próprio app.", "", f"SHA-256 do TheGaming.exe: `{sha}`"]
+          open("notas.md", "w", encoding="utf-8").write("\n".join(linhas) + "\n")
+          url = f"https://github.com/KrulTepesk/the-gaming/releases/download/v{v}/TheGaming.exe"
+          json.dump({"versao": v, "titulo": e["titulo"], "itens": e["itens"], "windows": {"url": url, "sha256": sha}},
+                    open("versao.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          PY
+      - name: Release
+        run: gh release create "v$V" out/TheGaming-Instalador.exe out/TheGaming.exe --target "$GITHUB_SHA" --title "The Gaming $V" --notes-file notas.md --latest
+      - name: Avisar os apps
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add versao.json
+          git commit -m "versao.json: v$V"
+          git push origin main

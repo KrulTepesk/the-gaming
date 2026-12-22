@@ -1,0 +1,312 @@
+'use strict';
+let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
+const f={kind:'',st:'andamento',q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
+const PAG={hoje:'Hoje',estante:'Estante',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
+const TEMA={'':'Noite',papel:'Papel',neon:'Neon',lua:'Lua de sangue',mata:'Floresta'};
+const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
+const item=id=>itens.find(x=>x.id===+id);
+const loadItens=async()=>{itens=await call('items')};
+
+function livro(i){
+  const b=i.kind==='jogo'?`<button data-a="ir" data-id="${i.id}" aria-label="Jogar ${esc(i.title)}" title="Jogar"><svg viewBox="0 0 16 16"><path d="M3 1l11 7-11 7z"/></svg></button>`
+    :proximo(i)?`<button data-a="mais" data-id="${i.id}" aria-label="Mais um em ${esc(i.title)}" title="Marcar mais um">+</button>`:'';
+  return`<article class="livro k-${i.kind}"><div class="capabox"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button>
+  <div class="obi"><div><b class="num">${esc(onde(i))}</b><small>${esc(extra(i))}</small></div>${i.kind==='jogo'&&!i.link?'':b}</div></div>
+  <button class="tit" data-a="ficha" data-id="${i.id}" tabindex="-1">${esc(i.title)}</button></article>`;
+}
+const chips=(o,v,a)=>`<div class="chips">${Object.entries(o).map(([k,t])=>`<button data-a="${a}" data-v="${k}" aria-pressed="${String(k)===String(v)}">${t}</button>`).join('')}</div>`;
+
+const V={
+async hoje(){
+  const d0=new Date();d0.setHours(0,0,0,0);const dias=[...Array(8)].map((_,n)=>{const d=new Date(d0);d.setDate(d.getDate()+n);return d});
+  const [ag,tk]=await Promise.all([call('agenda',{from:dias[0]/1000,to:dias[7]/1000}),call('tasks')]);
+  const and=itens.filter(i=>i.status==='andamento').sort((a,b)=>(faltam(b)>0)-(faltam(a)>0)||b.updated-a.updated).slice(0,14);
+  const pend=tk.filter(t=>t.done*1000<+periodo(t.period,hora(),diaS()));
+  const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
+  if(!itens.length)return`<h1>${data}</h1><div class="vazio" style="margin-top:28px"><h2 style="margin:0">Sua estante está vazia</h2>
+    <p>Adicione o que você está vendo, lendo e jogando. O The Gaming guarda onde você parou e avisa quando sai coisa nova.</p>
+    <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="ir-anilist">Trazer do AniList</button></div></div>${semana(dias,ag)}`;
+  return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
+  ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
+  <h2>Continuar</h2>${and.length?`<div class="fila">${and.map(livro).join('')}</div>`:'<p class="mute">Nada em andamento. Abra algo da estante e marque o primeiro episódio ou capítulo.</p>'}
+  ${semana(dias,ag)}
+  <section class="sorteio"><div><h2>O que eu faço agora?</h2>${chips({20:'20 min',40:'40 min',60:'1 hora',120:'2 horas ou mais'},so.t,'so-t')}
+    ${chips({leve:'Algo leve',acao:'Ação',historia:'História boa',tanto:'Tanto faz'},so.m,'so-m')}
+    <button class="bt p" data-a="sortear" style="margin-top:8px">Escolher por mim</button></div><div id="esc"><p class="mute">Escolho só da sua estante, no tempo que você tem.</p></div></section>`;
+},
+async estante(){
+  const cont=k=>itens.filter(i=>!k||i.kind===k).length;
+  const ks=Object.fromEntries([['','Tudo'],...Object.entries(KINDS).filter(([k])=>cont(k))]);
+  return`<div class="topo"><h1>Estante</h1><button class="bt p" data-a="add">Adicionar</button></div>
+  <div class="filtros">${chips(ks,f.kind,'f-kind')}<select id="f-st" aria-label="Situação"><option value="">Todas as situações</option>${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${f.st===k?'selected':''}>${t}</option>`).join('')}</select>
+  <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',novos:'Mais novidades',nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select>
+  <input id="f-q" type="search" placeholder="Procurar na estante" aria-label="Procurar na estante" value="${esc(f.q)}"></div><div id="grade">${grade()}</div>`;
+},
+async musicas(){
+  const [a,b]=faixa(per);const [t,h]=await Promise.all([call('top',{from:a,to:b}),call('history')]);
+  const s=t.sum;
+  return`<div class="topo"><h1>Músicas</h1>${chips({semana:'7 dias',mes:'30 dias',ano:'Este ano',tudo:'Tudo'},per,'per')}</div>
+  ${s.plays?`<div class="grandes"><div><b>${dur(s.seconds)}</b><span>ouvindo</span></div><div><b>${n1(s.plays)}</b><span>${s.plays===1?'música tocada':'músicas tocadas'}</span></div><div><b>${n1(s.artists)}</b><span>${s.artists===1?'artista':'artistas'}</span></div></div>
+  <div class="duas"><section><h2>Mais ouvidas</h2><div class="lista">${t.tracks.slice(0,25).map((x,n)=>faixaLi(x,n+1)).join('')}</div></section>
+  <section><h2>Artistas</h2><div class="lista">${t.artists.slice(0,10).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="artista" data-q="${esc(x.artist)}"`)}<div><b>${esc(x.artist)}</b><span class="mute">${dur(x.seconds)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>
+  ${t.albums.length?`<h2>Álbuns</h2><div class="lista">${t.albums.slice(0,6).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="album" data-q="${esc(x.album)}" data-ar="${esc(x.artist)}"`)}<div><b>${esc(x.album)}</b><span class="mute">${esc(x.artist)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>`:''}</section></div>
+  <h2>Últimas que tocaram</h2><div class="lista">${h.slice(0,30).map(x=>`<div class="li"><span></span>${mini(x,'musica',edT({...x,id:x.track}))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist)}${x.game?` · jogando ${esc(x.game)}`:''}</span></div><span class="mute num">${new Date(x.ts*1000).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><button class="x" data-a="ocultar" data-id="${x.track}">Não é música</button></div>`).join('')}</div>`
+  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O The Gaming vê o que toca no Windows (Spotify, YouTube e outros) e conta depois de 30 segundos. Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
+},
+async rotina(){
+  const tk=await call('tasks'),g={};for(const t of tk)(g[t.game||'Geral']??=[]).push(t);
+  const jogos=itens.filter(i=>i.kind==='jogo');
+  const prox=p=>{const d=periodo(p,hora(),diaS());d.setDate(d.getDate()+(p==='dia'?1:7));return dur((d-Date.now())/1000)};
+  return`<div class="topo"><h1>Rotina</h1><p class="mute">Diárias zeram em ${prox('dia')}. Semanais, em ${dias(prox('semana'))}.</p></div>
+  <form id="nt" class="linha" style="margin-top:22px"><input name="n" required maxlength="80" placeholder="Nova tarefa, ex.: masmorra diária" aria-label="Nova tarefa" style="flex:1;min-width:220px">
+  <select name="g" aria-label="Jogo" style="width:auto"><option value="">Geral</option>${jogos.map(j=>`<option value="${j.id}">${esc(j.title)}</option>`).join('')}</select>
+  <select name="p" aria-label="Repetição" style="width:auto"><option value="dia">Todo dia</option><option value="semana">Toda semana</option></select><button class="bt p">Criar tarefa</button></form>
+  ${tk.length?Object.entries(g).map(([n,l])=>`<section class="jogo"><h3>${(j=>j&&(j.icon||j.cover)?`<img src="${esc(j.icon||j.cover)}" alt="">`:'')(item(l[0].item))}${esc(n)}</h3>${l.map(t=>{const ok=t.done*1000>=+periodo(t.period,hora(),diaS());return`<div class="tarefa ${ok?'feita':''}"><label><input type="checkbox" data-t="${t.id}" ${ok?'checked':''}><span>${esc(t.name)}</span></label><span class="mute">${t.period==='dia'?'Diária':'Semanal'}</span><button class="lk" data-a="deltask" data-id="${t.id}">Apagar</button></div>`}).join('')}</section>`).join('')
+  :'<p class="mute" style="margin-top:26px">Crie as diárias e semanais dos seus jogos. Elas desmarcam sozinhas na hora do reset, que você muda em Ajustes.</p>'}`;
+},
+async retro(){
+  const s=await call('stats',{from:+new Date(ano,0,1)/1000,to:+new Date(ano+1,0,1)/1000});
+  const soma=l=>l.reduce((a,x)=>a+x.n,0),vid=s.items.filter(x=>!LER.includes(x.kind)),ler=s.items.filter(read);
+  const jg=s.games.reduce((a,x)=>a+x.seconds,0),gs={};
+  for(const x of s.items)for(const g of genres(x))gs[gen(g)]=(gs[gen(g)]||0)+x.n*(read(x)?5:x.minutes||24);
+  const tg=Object.entries(gs).sort((a,b)=>b[1]-a[1]).slice(0,5),tot=s.items.length+s.games.length+s.music.sum.plays;
+  const M={ep:'Episódios',cap:'Capítulos',jogo:'Jogo',musica:'Música'},mx=Math.max(1,...s.months.map(m=>m[met]));
+  const top=(t,l,v)=>l.length?`<section><h2>${t}</h2><div class="lista">${l.slice(0,5).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,x.kind)}<div><b>${esc(x.title)}</b></div><span class="mute num">${v(x)}</span></div>`).join('')}</div></section>`:'';
+  return`<div class="topo"><h1>Seu ${ano}</h1><div class="linha"><button class="bt" data-a="ano" data-v="-1">${ano-1}</button>${ano<new Date().getFullYear()?`<button class="bt" data-a="ano" data-v="1">${ano+1}</button>`:''}</div></div>
+  ${!tot?`<p class="mute" style="margin-top:20px">Ainda não tem nada registrado em ${ano}. Conforme você marca episódios, joga e ouve música, o resumo vai se montando aqui.</p>`:`
+  <div class="grandes"><div><b>${n1(soma(vid))}</b><span>episódios e filmes</span></div><div><b>${n1(soma(ler))}</b><span>capítulos</span></div><div><b>${dur(jg)}</b><span>jogando</span></div><div><b>${dur(s.music.sum.seconds)}</b><span>de música</span></div><div><b>${n1(s.finished.length)}</b><span>${s.finished.length===1?'obra terminada':'obras terminadas'}</span></div></div>
+  <div class="topo" style="align-items:center;margin-top:36px"><h2 style="margin:0">Mês a mês</h2>${chips(M,met,'met')}</div>
+  <div class="barras">${[...Array(12)].map((_,i)=>{const m=s.months.find(x=>x.m===`${ano}-${String(i+1).padStart(2,'0')}`),v=m?m[met]:0;return`<div>${v?`<span class="num">${met==='jogo'||met==='musica'?dur(v):n1(v)}</span>`:''}<i style="height:${v/mx*76}%;${v?'':'opacity:.25'}"></i>${new Date(2020,i).toLocaleDateString('pt-BR',{month:'short'}).replace('.','')}</div>`}).join('')}</div>
+  <div class="duas" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr))">${top('Mais assistidos',vid,x=>pl(x.n,'ep.','eps.'))}${top('Mais lidos',ler,x=>pl(x.n,'cap.','caps.'))}${top('Mais jogados',s.games,x=>dur(x.seconds))}${top('Mais ouvidas',s.music.tracks,x=>n1(x.plays)+'×')}
+  ${tg.length?`<section><h2>Seus gêneros</h2><div class="lista">${tg.map(([g],n)=>`<div class="li" style="grid-template-columns:30px 1fr"><span class="pos num">${n+1}</span><b>${esc(g)}</b></div>`).join('')}</div></section>`:''}
+  ${s.game_music.length?`<section><h2>Trilha dos seus jogos</h2><div class="lista">${s.game_music.slice(0,5).map(x=>`<div class="li" style="grid-template-columns:1fr auto"><div><b>${esc(x.artist)}</b><span class="mute">jogando ${esc(x.game)}</span></div><span class="mute num">${n1(x.plays)}×</span></div>`).join('')}</div></section>`:''}</div>`}`;
+},
+async ajustes(){
+  conf=await call('settings');const [pl_,hd]=await Promise.all([call('players'),call('hidden_tracks')]);
+  const ig=(conf.ignored||'').split('\n').filter(Boolean),apps=[...new Set([...pl_.map(x=>x.app),...ig,...(tocando?.app?[tocando.app]:[])])];
+  const ck=(k,on)=>`<input type="checkbox" data-c="${k}" aria-label="${k}" ${on?'checked':''}>`;
+  const op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
+  const sem=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  return`<h1>Ajustes</h1><div class="aj"><h2>Aparência</h2>${chips(TEMA,conf.tema||'','tema')}
+  <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
+  <h2>Rotina</h2>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}
+  <h2>Música</h2>${op('Contar vídeos longos do navegador','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1'))}
+  ${apps.map(a=>op(esc(appNome(a)),'Contar o que toca neste programa.',`<input type="checkbox" data-app="${esc(a)}" aria-label="Contar ${esc(appNome(a))}" ${ig.includes(a)?'':'checked'}>`)).join('')}
+  ${hd.length?op('Marcadas como “não é música”',hd.slice(0,8).map(x=>esc(x.title)).join(', ')+(hd.length>8?'…':''),'<button class="bt" data-a="desocultar">Voltar a contar todas</button>'):''}
+  <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do AniList</b><p>A lista precisa estar pública. O que já está na estante não muda.</p></div><form id="fa" class="linha"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
+  ${op('Cópia de segurança','Salva tudo num arquivo na pasta Downloads.','<button class="bt" data-a="exportar">Salvar cópia</button>')}${op('Restaurar uma cópia','Troca tudo o que está aqui pelo que está no arquivo.','<label class="bt" style="cursor:pointer">Escolher arquivo<input type="file" id="fi" accept=".json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>')}
+  ${op('Agenda e novidades',syncing?'Atualizando agora…':conf.sync_at?`Atualizada ${new Date(conf.sync_at*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.${conf.sync_err?' '+esc(conf.sync_err):''}`:'Ainda não atualizou.',`<button class="bt" data-a="sync" ${syncing?'disabled':''}>Atualizar agora</button>`)}
+  <h2>Versão ${esc(conf.version)}</h2>${op('Atualizações',up?.new?`A ${esc(up.new.versao)} já está disponível.`:up?.err?esc(up.err):`Procuro versão nova a cada 5 minutos.${up?.checked?` Última vez: ${new Date(up.checked*1000).toLocaleTimeString('pt-BR',{timeStyle:'short'})}.`:''}`,up?.new?'<button class="bt p" data-a="atualizar">Atualizar agora</button>':'<button class="bt" data-a="procurar">Procurar atualização</button>')}${op('Novidades','O que mudou em cada versão.','<button class="bt" data-a="novidades">Ver novidades</button>')}
+  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, TVmaze (CC BY-SA), MangaDex, Steam, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
+}};
+const dias=s=>{const h=parseInt(s.replace('.',''));return s.includes(' h')&&h>=48?pl(Math.round(h/24),'dia','dias'):s};
+const appNome=a=>{const l=a.toLowerCase();for(const[k,n]of[['spotify','Spotify'],['chrome','Chrome'],['msedge','Edge'],['firefox','Firefox'],['308046b0af4a39cb','Firefox'],['opera','Opera'],['brave','Brave'],['zunemusic','Media Player'],['deezer','Deezer'],['vlc','VLC']])if(l.includes(k))return n;return a.replace(/\.exe$/i,'').split('!')[0]};
+const edT=x=>`data-t="musica" data-id="${x.id??x.track}" data-q="${esc(x.title)}" data-ar="${esc(x.artist)}"`;
+const faixaLi=(x,n)=>`<div class="li"><span class="pos num">${n}</span>${mini(x,'musica',edT(x))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist||'Artista não informado')}</span></div><span class="num mute">${n1(x.plays)}×</span><button class="x" data-a="ocultar" data-id="${x.id}">Não é música</button></div>`;
+function faixa(p){const t=seg()+60;return p==='semana'?[t-7*86400,t]:p==='mes'?[t-30*86400,t]:p==='ano'?[+new Date(new Date().getFullYear(),0,1)/1000,t]:[0,t]}
+function semana(ds,ag){
+  return`<h2>Próximos 7 dias</h2><div class="semana">${ds.slice(0,7).map((d,n)=>`<div class="dia"><b>${n===0?'Hoje':n===1?'Amanhã':cap(d.toLocaleDateString('pt-BR',{weekday:'short'}).replace('.',''))+' '+d.getDate()}</b>${ag.filter(e=>e.at*1000>=d&&e.at*1000<ds[n+1]).map(e=>{
+    const v=e.kind==='serie'?e.season<e.cur_s||e.season===e.cur_s&&e.num<=e.progress:e.num<=e.progress;
+    return`<button class="ep k-${e.kind} ${v?'visto':''}" data-a="ficha" data-id="${e.item}"><em>${esc(e.title)}</em><span class="num">${new Date(e.at*1000).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})} · ${e.kind==='serie'?`T${e.season} ep.`:LER.includes(e.kind)?'cap.':'ep.'} ${n1(e.num)}</span></button>`}).join('')}</div>`).join('')}</div>`;
+}
+function grade(){
+  const q=f.q.toLowerCase().trim();
+  const l=itens.filter(i=>(!f.kind||i.kind===f.kind)&&(!f.st||i.status===f.st)&&(!q||(i.title+' '+(i.alt||'')).toLowerCase().includes(q)));
+  const o={recente:(a,b)=>b.updated-a.updated,novos:(a,b)=>(faltam(b)||0)-(faltam(a)||0),nota:(a,b)=>(b.score||0)-(a.score||0),nome:(a,b)=>a.title.localeCompare(b.title)}[f.ord];
+  return l.length?`<div class="estante">${l.sort(o).map(livro).join('')}</div>`:`<p class="mute">${itens.length?'Nada aqui com esses filtros.':'A estante está vazia. Use Adicionar para começar.'}</p>`;
+}
+function sortear(){
+  const T=+so.t,G={leve:['Comedy','Slice of Life','Romance','Music','Sports','Family'],acao:['Action','Adventure','Mecha','Thriller','MOBA'],historia:['Drama','Mystery','Psychological','Fantasy','Sci-Fi','Science-Fiction','Supernatural','Horror','Crime']}[so.m];
+  const c=[];
+  for(const i of itens){
+    if(!['andamento','quero'].includes(i.status)||i.status==='andamento'&&i.kind!=='jogo'&&(faltam(i)===0||!proximo(i)))continue;
+    const m=i.kind==='jogo'?30:read(i)?5:i.minutes||(i.kind==='filme'?110:i.kind==='serie'?45:24);
+    if(m>T+5)continue;
+    if(G&&!(i.kind==='jogo'&&!genres(i).length&&so.m==='acao')&&!genres(i).some(g=>G.includes(g)))continue;
+    let n=i.kind==='jogo'||i.kind==='filme'?1:Math.max(1,Math.floor((T+5)/m));const fa=faltam(i);if(fa)n=Math.min(n,fa);if(i.total)n=Math.min(n,Math.max(1,i.total-i.progress));
+    c.push({i,n,m,p:i.status==='andamento'?3:1});
+  }
+  const e=$('#esc');
+  if(!c.length){e.innerHTML='<p>Nada da estante cabe nisso. Tente mais tempo ou “Tanto faz”.</p>';return}
+  let r=Math.random()*c.reduce((a,x)=>a+x.p,0),x=c[0];for(const y of c){r-=y.p;if(r<=0){x=y;break}}
+  const {i,n,m}=x,w=i.kind==='jogo'?`Uma sessão de ${dur(T*60)}`:i.kind==='filme'?`O filme inteiro, ${dur(m*60)}`:`${pl(n,read(i)?'capítulo':'episódio',read(i)?'capítulos':'episódios')}, uns ${dur(n*m*60)}`;
+  e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${i.link?`<button class="bt p" data-a="ir" data-id="${i.id}">${i.kind==='jogo'?'Jogar':'Continuar'}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
+}
+
+/* ---------- janela de adicionar ---------- */
+let ad={kind:'anime',q:'',res:[]};
+function abre(h){const d=$('#dlg');d.innerHTML=`<div class="dl">${h}</div>`;d.append(AV);if(!d.open)d.showModal();d.scrollTop=0}
+const cab=t=>`<div class="topo"><h1>${t}</h1><button class="fechar" data-a="fechar" aria-label="Fechar">×</button></div>`;
+function add(){
+  abre(`${cab('Adicionar à estante')}${chips(KIND,ad.kind,'ad-k')}<form id="bus" class="linha" style="margin-top:14px"><input name="q" value="${esc(ad.q)}" placeholder="Nome ${ad.kind==='serie'?'da série':'do '+KIND[ad.kind].toLowerCase()}" aria-label="Nome" style="flex:1" autofocus><button class="bt p">Buscar</button></form><div id="res"></div>
+  <p style="margin-top:20px"><button class="lk" data-a="manual">Não achou? Adicione na mão</button></p>`);$('#bus input').focus();
+}
+let nb=0;
+async function buscar(){
+  const q=$('#bus input').value.trim();ad.q=q;if(!q)return;const eu=++nb,r=$('#res');r.innerHTML='<p class="mute" style="margin-top:18px">Buscando…</p>';
+  try{const l=await call('search',{kind:ad.kind,q});if(eu!==nb||!$('#res'))return;ad.res=l;
+    $('#res').innerHTML=l.length?`<div class="res">${l.map((x,n)=>{const tem=itens.find(i=>i.source===x.source&&i.source_id===x.source_id);return`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}${x.kind==='serie'&&x.alt?` (${esc(x.alt)})`:''}</div>${tem?'<button class="bt" disabled>Na estante</button>':`<button class="bt" data-a="pega" data-n="${n}">Adicionar</button>`}</div>`}).join('')}</div>`:'<p style="margin-top:18px">Nada com esse nome. Tente o título em inglês ou romaji.</p>';
+  }catch(e){if(eu===nb&&$('#res'))$('#res').innerHTML=`<p class="erro">${esc(e)}</p>`}
+}
+/* ---------- ficha ---------- */
+function ficha(i){
+  const novo=!i.id,j=i.kind==='jogo',se=i.kind==='serie',fi=i.kind==='filme';
+  const inp=(k,t,c='',x='')=>`<label class="${c}">${t}<input name="${k}" value="${esc(i[k]??'')}" ${x}></label>`;
+  const fa=faltam(i);
+  abre(`${cab(novo?'Adicionar na mão':esc(i.title))}<form id="fic" class="ficha k-${i.kind}"><div><button type="button" class="capa edita" id="fcapa" data-a="fimg" aria-label="Trocar imagem">${capa(i)}</button>
+  <button type="button" class="bt" data-a="fimg" style="width:100%;margin-top:12px">Trocar imagem</button>
+  ${i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${j?'Jogar':'Continuar'}</button>`:''}</div>
+  <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}</p>
+  <div class="campos">${inp('title','Título','w6','required')}
+  ${novo?`<label>Tipo<select name="kind">${Object.entries(KIND).map(([k,t])=>`<option value="${k}" ${k===i.kind?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
+  <label>Situação<select name="status">${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${k===i.status?'selected':''}>${t}</option>`).join('')}</select></label>
+  ${se||novo?inp('season','Temporada','','type="number" min="1"'):''}${j||fi?'':inp('progress',read(i)?'Capítulo em que parei':'Episódio em que parei','','type="number" min="0" step="any"')}${j||fi||se?'':inp('total','Total','','type="number" min="0" step="any"')}
+  ${inp('score','Nota (0 a 10)','','type="number" min="0" max="10" step="0.5"')}
+  ${inp('link',j?'Link para abrir o jogo':'Link de onde você '+(read(i)?'lê':'assiste'),'w6','placeholder="https://"')}
+  ${j?`<label class="w6">Programa do jogo (para contar as horas)<input name="exe" list="procs" value="${esc(i.exe||'')}" placeholder="Abra o jogo e escolha na lista"><datalist id="procs"></datalist></label>`:''}
+  <label class="w6">${j?'Anotações':'Onde eu parei mesmo?'}<textarea name="notes" placeholder="${j?'Build, metas, o que falta fazer':'Quem é quem e o que estava acontecendo'}">${esc(i.notes||'')}</textarea></label></div>
+  <div class="linha" style="margin-top:18px"><button class="bt p">${novo?'Adicionar':'Salvar'}</button>${novo?'':`<button type="button" class="lk" data-a="apagar" data-id="${i.id}" style="margin-left:auto">Tirar da estante</button>`}</div></div></form>`);
+  const fo=$('#fic');fo._i=i;fo._cover=undefined;
+  if(j)tenta(async()=>{const l=await call('procs');if($('#procs'))$('#procs').innerHTML=l.map(p=>`<option value="${esc(p)}">`).join('')});
+}
+async function salvaFicha(fo){
+  const i=fo._i,d=Object.fromEntries(new FormData(fo)),o={};
+  for(const k of['title','kind','status','link','notes','exe'])if(k in d)o[k]=d[k].trim()||null;
+  for(const k of['season','progress','total','score'])if(k in d){const v=d[k]===''?null:+d[k];o[k]=v}
+  if('season'in o)o.season??=1;if('progress'in o)o.progress??=0;
+  if(o.link&&!/^(https?|steam):\/\//i.test(o.link))o.link='https://'+o.link;
+  if(fo._cover!==undefined)o.cover=fo._cover;
+  if(!i.id){o.kind??=i.kind;await call('save_item',{item:o})}
+  else{
+    // mudou o progresso na mao: entra no historico tambem
+    if(o.progress!=null&&(o.progress!==i.progress||(o.season??i.season)!==i.season)){
+      let a=o.progress-i.progress;
+      if(i.kind==='serie'&&o.season!==i.season){const s=seasons(i),pos=(t,p)=>{let n=p;for(let k=1;k<t;k++)n+=s[k]||0;return n};a=pos(o.season,o.progress)-pos(i.season,i.progress)}
+      await call('bump',{id:i.id,season:o.season??i.season,progress:o.progress,amount:a,status:o.status||i.status});
+      delete o.progress;delete o.season;
+    }
+    await call('save_item',{item:{id:i.id,...o}});
+  }
+  $('#dlg').close();await loadItens();render();aviso(i.id?'Salvo.':`${o.title} entrou na estante.`);
+}
+async function reduz(file){
+  let im;try{im=await createImageBitmap(file)}catch{throw'Não consegui abrir essa imagem. Tente JPG, PNG ou WebP.'}
+  const k=Math.min(1,480/im.width),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);const j=c.toDataURL('image/webp',.86);return j.startsWith('data:image/webp')?j:c.toDataURL('image/png');
+}
+
+/* ---------- trocar imagem ---------- */
+let im=null,ni=0;
+/* o: {tipo, q, artist, exe, tem} ; fim(url|null) grava. null = voltar para a automatica */
+function trocar(o,fim){
+  im={o,fim};const d=$('#dlg2');
+  d.innerHTML=`<div class="dl"><div class="topo"><h1>Trocar imagem</h1><button class="fechar" data-a="fecha2" aria-label="Fechar">×</button></div>
+  <form id="ibus" class="linha"><input name="q" value="${esc(o.q)}" aria-label="O que buscar" style="flex:1"><button class="bt p">Buscar</button></form><div id="ires"></div>
+  <div class="ou"><div class="linha"><label class="bt" style="cursor:pointer">Escolher do computador<input type="file" id="iarq" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>
+  ${o.exe?'<button class="bt" data-a="iexe">Usar o ícone do programa</button>':''}${o.tem?'<button class="lk" data-a="ilimpa">Voltar para a automática</button>':''}</div>
+  <form id="iurl" class="linha" style="margin-top:12px"><input name="u" required placeholder="Ou cole um endereço de imagem (https://)" aria-label="Endereço da imagem" style="flex:1"><button class="bt">Usar</button></form>
+  <p class="mute" style="margin-top:12px;font-size:14px">Também dá para copiar uma imagem em qualquer lugar e apertar Ctrl+V aqui.</p></div></div>`;
+  d.append(AV);d.showModal();if(o.q)buscaImg();
+}
+async function buscaImg(){
+  const q=$('#ibus input').value.trim(),eu=++ni,r=$('#ires');if(!q)return;r.innerHTML='<p class="mute" style="margin-top:16px">Buscando…</p>';
+  const mus=['musica','album','artista'].includes(im.o.tipo);
+  try{const l=await call('find_images',{kind:im.o.tipo,q,artist:q===im.o.q?im.o.artist||'':''});if(eu!==ni||!$('#ires'))return;
+    $('#ires').innerHTML=l.length?`<div class="imgs" ${mus?'style="--r:1"':''}>${l.sort((a,b)=>b.exact-a.exact).slice(0,18).map(x=>`<button data-a="iusa" data-u="${esc(x.url)}"><img src="${esc(x.url)}" alt=""><span>${esc(x.title)} · ${esc(x.from)}</span></button>`).join('')}</div>`:'<p style="margin-top:16px">Não achei imagem com esse nome. Tente outro ou use uma sua.</p>';
+  }catch(e){if(eu===ni&&$('#ires'))$('#ires').innerHTML=`<p class="erro">${esc(e)}</p>`}
+}
+async function usaImg(u){const f=im.fim;await f(u);$('#dlg2').close();aviso(u?'Imagem trocada.':'O app vai procurar a imagem de novo.')}
+const usaArq=async a=>usaImg(await reduz(a));
+document.addEventListener('paste',e=>{if(!$('#dlg2').open)return;const a=[...e.clipboardData?.items||[]].find(x=>x.type.startsWith('image/'))?.getAsFile();if(a){e.preventDefault();tenta(()=>usaArq(a))}});
+
+/* ---------- atualizacao ---------- */
+let up=null,upFora='';
+function faixaUp(){
+  const e=$('#up'),n=up?.new;if(!n||upFora===n.versao&&!up.busy){e.innerHTML='';return}
+  e.innerHTML=`<div class="up">${up.busy?`<span>${up.pct>=100?'Instalando. O app já vai reabrir.':`Baixando a versão ${esc(n.versao)}`}</span><progress max="100" value="${up.pct}"></progress>`
+  :`<span><b>Saiu a versão ${esc(n.versao)}</b>${up.erro?`. ${esc(up.erro)}`:n.titulo?`: ${esc(n.titulo)}`:''}</span><button class="ja" data-a="atualizar">${up.erro?'Tentar de novo':'Atualizar agora'}</button>${up.erro?'<button data-a="baixar">Baixar pelo GitHub</button>':'<button data-a="novas">Ver novidades</button>'}<button data-a="depois">Depois</button>`}</div>`;
+}
+const TIPO={novo:'Novo',melhoria:'Melhoria',correcao:'Correção',aviso:'Atenção'};
+const lista=v=>`<h2 style="margin:22px 0 6px">${esc(v.versao)}: ${esc(v.titulo)}</h2><ul class="nov">${(v.itens||[]).map(i=>`<li><b>${TIPO[i.tipo]||''}</b>${esc(i.texto)}</li>`).join('')}</ul>`;
+async function novidades(){abre(cab('Novidades')+JSON.parse(await call('changelog')).slice(0,12).map(lista).join(''))}
+
+/* ---------- acoes ---------- */
+const A={
+  pag:b=>vai(b.dataset.v),add,'ad-k':b=>{ad.kind=b.dataset.v;ad.q=$('#bus input').value;add();if(ad.q)buscar()},
+  fechar:()=>$('#dlg').close(),fecha2:()=>$('#dlg2').close(),
+  img(b){const{t,id,q,ar}=b.dataset;trocar({tipo:t,q,artist:ar,tem:!!$('img',b)},async u=>{await call('set_image',{tipo:t,id:+id||0,chave:t==='album'?`${ar}|${q}`:q,url:u});await render()})},
+  fimg(){const fo=$('#fic'),i=fo._i;trocar({tipo:i.kind,q:fo.title.value||i.title||'',exe:i.kind==='jogo'&&(fo.exe.value||i.exe),tem:!!i.id&&!!i.cover},async u=>{
+    if(i.id){await call('set_image',{tipo:'item',id:i.id,chave:'',url:u});i.cover=u;loadItens().then(render)}else fo._cover=u;
+    $('#fcapa').innerHTML=capa({...i,cover:u})})},
+  iusa:b=>usaImg(b.dataset.u),ilimpa:()=>usaImg(null),
+  async iexe(){const u=await call('proc_icon',{exe:im.o.exe});if(!u)return aviso('Abra o jogo primeiro, para eu achar o ícone dele.');await usaImg(u)},
+  async atualizar(){up.erro='';try{await call('install_update')}catch(e){up.erro=String(e);faixaUp()}},
+  baixar:()=>call('open_url',{url:'https://github.com/KrulTepesk/the-gaming/releases/latest'}),
+  depois(){upFora=up.new.versao;faixaUp()},novas:()=>abre(cab('Novidades')+lista(up.new)+'<button class="bt p" data-a="atualizar2" style="margin-top:18px">Atualizar agora</button>'),
+  atualizar2(){$('#dlg').close();return A.atualizar()},novidades,
+  async procurar(b){b.disabled=true;b.textContent='Procurando…';upFora='';up=await call('check_update');faixaUp();await render();aviso(up.new?`Saiu a versão ${up.new.versao}.`:up.err||'Você já está na versão mais nova.')},ficha:b=>ficha(item(b.dataset.id)),manual:()=>ficha({kind:ad.kind,title:$('#bus input').value,status:'andamento',season:1,progress:0}),
+  async pega(b){const x={...ad.res[b.dataset.n]};delete x.info;b.disabled=true;x.status='quero';
+    try{const id=await call('save_item',{item:x});b.textContent='Na estante';await loadItens();render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
+  async mais(b){const i=item(b.dataset.id),p=proximo(i);if(!p)return;const old={...i};
+    await call('bump',{id:i.id,...p});await loadItens();await render();
+    aviso(p.status==='completo'?`Terminou ${i.title}.`:`${i.title}: ${onde({...i,...p}).toLowerCase()}`,'Desfazer',()=>tenta(async()=>{await call('bump',{id:i.id,season:old.season,progress:old.progress,amount:-p.amount,status:old.status});await loadItens();render()}))},
+  async ir(b){await call('open_url',{url:item(b.dataset.id).link})},
+  async apagar(b){if(b.dataset.ok){await call('del_item',{id:+b.dataset.id});$('#dlg').close();await loadItens();render();aviso('Saiu da estante.')}else{b.dataset.ok=1;b.textContent='Apaga também o histórico. Clique de novo para confirmar'}},
+  'f-kind':b=>{f.kind=b.dataset.v;render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
+  per:b=>{per=b.dataset.v;render()},met:b=>{met=b.dataset.v;render()},ano:b=>{ano+=+b.dataset.v;render()},
+  async ocultar(b){const id=+b.dataset.id;await call('hide_track',{id,hidden:true});render();aviso('Não conta mais.','Desfazer',()=>tenta(async()=>{await call('hide_track',{id,hidden:false});render()}))},
+  async desocultar(){for(const x of await call('hidden_tracks'))await call('hide_track',{id:x.id,hidden:false});render()},
+  async deltask(b){await call('del_task',{id:+b.dataset.id});render()},
+  async tema(b){conf.tema=b.dataset.v;await call('set_setting',{k:'tema',v:conf.tema});tema();render()},
+  async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O The Gaming vai abrir junto com o Windows.')},
+  async exportar(){const p=await call('export',{name:`the-gaming-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
+  sync:()=>call('sync_now'),'ir-anilist':async()=>{await vai('ajustes');$('#anil').scrollIntoView({block:'center'});$('#anil input').focus()},
+  async mid(b){if(!await call('media_cmd',{player:tocando.app,cmd:b.dataset.v}))aviso('O player não aceitou esse comando.')},
+};
+const marca=b=>$$('button',b.parentNode).forEach(x=>x.setAttribute('aria-pressed',x===b));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)tenta(()=>A[b.dataset.a](b));else if(e.target.matches?.('dialog'))e.target.close()});
+document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta(async()=>{
+  if(t.id==='bus')return buscar();
+  if(t.id==='ibus')return buscaImg();
+  if(t.id==='iurl')return usaImg(t.u.value.trim());
+  if(t.id==='fic')return salvaFicha(t);
+  if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
+  if(t.id==='fa'){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{const r=await call('import_anilist',{user:t.u.value});await loadItens();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:'Tudo dessa lista já estava na estante.')}finally{b.disabled=false;b.textContent='Trazer'}}
+})});
+document.addEventListener('input',e=>{if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
+document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
+  if(t.id==='f-st'||t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
+  else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
+  else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
+  else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v}
+  else if(t.dataset.s){await call('set_setting',{k:t.dataset.s,v:t.value});conf[t.dataset.s]=t.value}
+  else if(t.dataset.app!==undefined){const s=new Set((conf.ignored||'').split('\n').filter(Boolean));t.checked?s.delete(t.dataset.app):s.add(t.dataset.app);conf.ignored=[...s].join('\n');await call('set_setting',{k:'ignored',v:conf.ignored})}
+  else if(t.id==='iarq'&&t.files[0])await usaArq(t.files[0]);
+  else if(t.id==='fi'&&t.files[0]){const x=await t.files[0].text();t.value='';aviso('Isso troca tudo o que está no app.','Restaurar',()=>tenta(async()=>{await call('import',{text:x});conf=await call('settings');tema();await loadItens();await render();aviso('Cópia restaurada.')}))}
+})});
+
+/* ---------- moldura ---------- */
+const tema=()=>document.documentElement.dataset.tema=conf.tema||'';
+function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===pag?'aria-current="page"':''}>${t}</button>`).join('')}
+async function vai(p){pag=p;f.q='';navega();await render();$('#main').scrollTop=0;$('#main').focus()}
+let nr=0;
+async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
+function player(){
+  const t=tocando,p=$('#player');if(!t){p.innerHTML='';return}
+  const ic={prev:'M3 2h2v12H3zM14 2v12L6 8z',next:'M11 2h2v12h-2zM2 2l8 6-8 6z',play:'M3 1l11 7-11 7z',pause:'M3 2h4v12H3zM9 2h4v12H9z'};
+  const b=(v,l,i)=>`<button data-a="mid" data-v="${v}" aria-label="${l}"><svg viewBox="0 0 16 16"><path d="${ic[i]}"/></svg></button>`;
+  p.innerHTML=`<div class="toca">${t.cover?`<img src="${t.cover}" alt="">`:''}<div class="t"><b title="${esc(t.title)}">${esc(t.title)}</b><span class="mute">${esc(t.artist||appNome(t.app))}</span>${t.counts?'':'<small>Não está contando</small>'}<div class="ctl">${b('prev','Anterior','prev')}${b('toggle',t.playing?'Pausar':'Tocar',t.playing?'pause':'play')}${b('next','Próxima','next')}</div></div></div>`;
+}
+let chP='';
+function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.cover].join('|'):'';if(k!==chP){chP=k;player()}}
+(async()=>{
+  const L=window.__TAURI__.event.listen;
+  await L('now',e=>agora(e.payload));
+  await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select'))return;await render()}));
+  await L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
+  await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
+  await tenta(async()=>{conf=await call('settings');tema();agora(await call('now_playing'));await loadItens();up=await call('update_state')});
+  navega();await tenta(render);faixaUp();
+  if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
+  call('pronto',{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando});
+})();

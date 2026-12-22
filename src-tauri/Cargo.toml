@@ -1,0 +1,38 @@
+[package]
+name = "thegaming"
+version = "0.2.0"
+edition = "2021"
+description = "The Gaming - sua central de animes, mangas, series, jogos e musica"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+ureq = { version = "2", default-features = false, features = ["json", "native-tls", "gzip"] }
+native-tls = "0.2"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+png = "0.17"
+windows = { version = "0.61", features = [
+  "Media_Control", "Media", "Foundation", "Foundation_Collections", "Storage_Streams",
+  "UI_Notifications", "Data_Xml_Dom",
+  "Win32_System_Diagnostics_ToolHelp", "Win32_Foundation", "Win32_UI_Shell",
+  "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_Com",
+  "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_UI_Shell_Common",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

@@ -1,0 +1,4 @@
+target/
+/*.exe
+src-tauri/gen/
+prints/

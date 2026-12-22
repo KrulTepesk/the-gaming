@@ -1,0 +1,304 @@
+//! Tudo que conversa com o Windows. Fora dele, versoes vazias (para testes).
+use crate::tracker::Snap;
+
+#[cfg(windows)]
+pub const AUMID: &str = "com.krul.thegaming";
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use windows::core::{w, Interface, HSTRING, PCWSTR};
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Media::Control::*;
+    use windows::Storage::Streams::DataReader;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    use windows::Win32::System::Registry::*;
+    use windows::Win32::UI::Shell::{SetCurrentProcessExplicitAppUserModelID, ShellExecuteW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::System::Threading::*;
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
+    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
+
+    pub fn init() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+    }
+
+    fn manager() -> windows::core::Result<GlobalSystemMediaTransportControlsSessionManager> {
+        GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()
+    }
+
+    fn playing(s: &GlobalSystemMediaTransportControlsSession) -> bool {
+        s.GetPlaybackInfo()
+            .and_then(|p| p.PlaybackStatus())
+            .map(|x| x == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+            .unwrap_or(false)
+    }
+
+    /// A sessao que esta tocando; se nenhuma, a atual (pausada).
+    fn session(app: Option<&str>) -> windows::core::Result<GlobalSystemMediaTransportControlsSession> {
+        let m = manager()?;
+        let list: Vec<_> = m.GetSessions()?.into_iter().collect();
+        if let Some(a) = app {
+            if let Some(s) = list.iter().find(|s| s.SourceAppUserModelId().map(|x| x.to_string() == a).unwrap_or(false)) {
+                return Ok(s.clone());
+            }
+        }
+        // musica de verdade ganha de aba de navegador
+        let mut on: Vec<_> = list.into_iter().filter(playing).collect();
+        on.sort_by_key(|s| s.SourceAppUserModelId().map(|x| crate::tracker::is_browser(&x.to_string())).unwrap_or(true));
+        match on.into_iter().next() {
+            Some(s) => Ok(s),
+            None => m.GetCurrentSession(),
+        }
+    }
+
+    pub fn now_playing() -> Option<Snap> {
+        let s = session(None).ok()?;
+        let p = s.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let (pos, dur) = s
+            .GetTimelineProperties()
+            .and_then(|t| Ok((t.Position()?.Duration as f64 / 1e7, t.EndTime()?.Duration as f64 / 1e7)))
+            .unwrap_or((0.0, 0.0));
+        let g = |r: windows::core::Result<HSTRING>| r.map(|x| x.to_string()).unwrap_or_default();
+        Some(Snap {
+            title: g(p.Title()),
+            artist: g(p.Artist()),
+            album: g(p.AlbumTitle()),
+            app: g(s.SourceAppUserModelId()),
+            playing: playing(&s),
+            pos,
+            dur,
+        })
+    }
+
+    /// Capa da musica atual, como data URL.
+    pub fn cover() -> Option<String> {
+        let f = || -> windows::core::Result<Vec<u8>> {
+            let p = session(None)?.TryGetMediaPropertiesAsync()?.get()?;
+            let st = p.Thumbnail()?.OpenReadAsync()?.get()?;
+            let n = st.Size()? as u32;
+            if n == 0 || n > 600_000 {
+                return Ok(vec![]);
+            }
+            let r = DataReader::CreateDataReader(&st.cast::<windows::Storage::Streams::IInputStream>()?)?;
+            r.LoadAsync(n)?.get()?;
+            let mut b = vec![0u8; n as usize];
+            r.ReadBytes(&mut b)?;
+            Ok(b)
+        };
+        let b = f().ok().filter(|b| b.len() > 100)?;
+        let mime = if b.starts_with(&[0x89, b'P']) { "image/png" } else { "image/jpeg" };
+        Some(format!("data:{mime};base64,{}", super::b64(&b)))
+    }
+
+    pub fn media_cmd(app: &str, cmd: &str) -> bool {
+        let f = || -> windows::core::Result<bool> {
+            let s = session(Some(app))?;
+            match cmd {
+                "next" => s.TrySkipNextAsync()?.get(),
+                "prev" => s.TrySkipPreviousAsync()?.get(),
+                _ => s.TryTogglePlayPauseAsync()?.get(),
+            }
+        };
+        f().unwrap_or(false)
+    }
+
+    pub fn procs() -> Vec<String> {
+        list().into_iter().map(|x| x.1).collect()
+    }
+
+    fn list() -> Vec<(u32, String)> {
+        let mut v = vec![];
+        unsafe {
+            let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };
+            let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            if Process32FirstW(h, &mut e).is_ok() {
+                loop {
+                    let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                    v.push((e.th32ProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
+                    if Process32NextW(h, &mut e).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(h);
+        }
+        v
+    }
+
+    /// Icone do programa aberto, em PNG. So pergunta ao Windows onde esta o arquivo; nao mexe no programa.
+    pub fn proc_icon(exe: &str) -> Option<String> {
+        let names: Vec<String> = exe.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect();
+        let pid = list().into_iter().find(|(_, n)| names.contains(&n.to_lowercase()))?.0;
+        let mut buf = [0u16; 1024];
+        let mut n = buf.len() as u32;
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut n);
+            let _ = CloseHandle(h);
+            r.ok()?;
+            let path = HSTRING::from_wide(&buf[..n as usize]);
+            let f: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
+            let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY).ok()?;
+            let png = bitmap_png(bmp);
+            let _ = DeleteObject(bmp.into());
+            Some(format!("data:image/png;base64,{}", super::b64(&png?)))
+        }
+    }
+
+    unsafe fn bitmap_png(bmp: HBITMAP) -> Option<Vec<u8>> {
+        let mut b = BITMAP::default();
+        if GetObjectW(bmp.into(), std::mem::size_of::<BITMAP>() as i32, Some(&mut b as *mut _ as _)) == 0 || b.bmWidth <= 0 || b.bmWidth > 1024 {
+            return None;
+        }
+        let (w, h) = (b.bmWidth, b.bmHeight.abs());
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let dc = GetDC(None);
+        let ok = GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr() as _), &mut bi, DIB_RGB_COLORS);
+        ReleaseDC(None, dc);
+        if ok == 0 {
+            return None;
+        }
+        let alfa = px.chunks(4).any(|p| p[3] != 0);
+        for p in px.chunks_mut(4) {
+            p.swap(0, 2);
+            if !alfa {
+                p[3] = 255;
+            } else if p[3] != 0 {
+                // vem multiplicado pela transparencia
+                for i in 0..3 {
+                    p[i] = (p[i] as u32 * 255 / p[3] as u32).min(255) as u8;
+                }
+            }
+        }
+        let mut out = vec![];
+        let mut e = png::Encoder::new(&mut out, w as u32, h as u32);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().ok()?.write_image_data(&px).ok()?;
+        Some(out)
+    }
+
+    /// Espera um programa fechar (na troca de versao).
+    pub fn wait_pid(pid: u32) {
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                WaitForSingleObject(h, 20_000);
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+
+    pub fn open(url: &str) -> bool {
+        let u = HSTRING::from(url);
+        unsafe { ShellExecuteW(None, w!("open"), &u, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32 }
+    }
+
+    fn reg_set(path: PCWSTR, name: PCWSTR, val: &str) -> bool {
+        let d: Vec<u16> = val.encode_utf16().chain([0]).collect();
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, path, name, REG_SZ.0, Some(d.as_ptr() as _), (d.len() * 2) as u32).is_ok() }
+    }
+
+    /// Da nome e icone aos avisos do Windows.
+    pub fn register(icon: &str) {
+        let k = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AUMID}"));
+        reg_set(PCWSTR(k.as_ptr()), w!("DisplayName"), "The Gaming");
+        reg_set(PCWSTR(k.as_ptr()), w!("IconUri"), icon);
+        // clicar no aviso abre o app
+        if let Ok(exe) = std::env::current_exe() {
+            reg_set(w!("Software\\Classes\\the-gaming"), w!(""), "URL:The Gaming");
+            reg_set(w!("Software\\Classes\\the-gaming"), w!("URL Protocol"), "");
+            reg_set(w!("Software\\Classes\\the-gaming\\shell\\open\\command"), w!(""), &format!("\"{}\" --aviso", exe.display()));
+        }
+        // depois de se atualizar, a lista de Aplicativos do Windows mostra a versao certa
+        let un = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TheGaming");
+        unsafe {
+            if RegGetValueW(HKEY_CURRENT_USER, un, w!("DisplayName"), RRF_RT_REG_SZ, None, None, None).is_ok() {
+                reg_set(un, w!("DisplayVersion"), crate::update::version());
+            }
+        }
+        unsafe {
+            let _ = SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(AUMID));
+        }
+    }
+
+    pub fn toast(title: &str, body: &str) {
+        let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        let f = || -> windows::core::Result<()> {
+            let d = XmlDocument::new()?;
+            d.LoadXml(&HSTRING::from(format!(
+                "<toast activationType=\"protocol\" launch=\"the-gaming:abrir\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+                x(title), x(body)
+            )))?;
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&ToastNotification::CreateToastNotification(&d)?)
+        };
+        let _ = f();
+    }
+
+    const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+    pub fn autostart_get() -> bool {
+        unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("TheGaming"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+    }
+    pub fn autostart_set(on: bool) -> bool {
+        if !on {
+            unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("TheGaming")); }
+            return !autostart_get();
+        }
+        std::env::current_exe().map(|p| reg_set(RUN, w!("TheGaming"), &format!("\"{}\" --bandeja", p.display()))).unwrap_or(false)
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::*;
+    pub fn init() {}
+    /// Em teste, le a musica de um arquivo JSON.
+    pub fn now_playing() -> Option<Snap> {
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("TG_FAKE").ok()?).ok()?).ok()?;
+        let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        Some(Snap { title: s("title"), artist: s("artist"), album: s("album"), app: s("app"), playing: v["playing"] == true, pos: 0.0, dur: v["dur"].as_f64().unwrap_or(0.0) })
+    }
+    pub fn cover() -> Option<String> { None }
+    pub fn media_cmd(_: &str, _: &str) -> bool { false }
+    pub fn procs() -> Vec<String> { vec!["League of Legends.exe".into(), "chrome.exe".into(), "svchost.exe".into()] }
+    pub fn proc_icon(_: &str) -> Option<String> { Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==".into()) }
+    pub fn wait_pid(pid: u32) { for _ in 0..100 { if !std::path::Path::new(&format!("/proc/{pid}/exe")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) } }
+    pub fn open(u: &str) -> bool { println!("abrir {u}"); true }
+    pub fn register(_: &str) {}
+    pub fn toast(t: &str, b: &str) { println!("aviso: {t} | {b}") }
+    pub fn autostart_get() -> bool { false }
+    pub fn autostart_set(_: bool) -> bool { true }
+}
+pub use imp::*;
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn b64(d: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(d.len() * 4 / 3 + 4);
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            o.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    o
+}
+
+#[cfg(test)]
+#[test]
+fn base64_ok() {
+    assert_eq!((b64(b"M"), b64(b"Ma"), b64(b"Man")), ("TQ==".into(), "TWE=".into(), "TWFu".into()));
+}

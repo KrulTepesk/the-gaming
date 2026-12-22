@@ -1,0 +1,89 @@
+# Roda em todo envio para a main e antes de cada publicação.
+name: Testar
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["versao.json", "**.md"]
+  workflow_call:
+    inputs:
+      versao:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSAO: ${{ inputs.versao }}
+    defaults:
+      run: {shell: pwsh}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: windows-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: Testar e compilar
+        working-directory: src-tauri
+        run: |
+          if (-not $env:VERSAO) {
+            $env:VERSAO = (Get-Content ../changelog.json -Raw -Encoding utf8 | ConvertFrom-Json)[0].versao
+            "VERSAO=$env:VERSAO" >> $env:GITHUB_ENV
+          }
+          $env:TG_VERSAO = $env:VERSAO
+          cargo test --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target/release/thegaming.exe ../TheGaming.exe
+          "{0:N1} MB" -f ((Get-Item ../TheGaming.exe).Length / 1MB)
+      - name: Os sites respondem? (só informa)
+        working-directory: src-tauri
+        continue-on-error: true
+        run: cargo test --locked --release -- --ignored rede --nocapture
+      - name: A janela abre, lê a música e conta o jogo?
+        run: ./.github/janela.ps1
+      - name: A atualização troca o programa e reabre?
+        run: ./.github/troca.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: prints, path: prints, if-no-files-found: ignore}
+      - uses: actions/upload-artifact@v4
+        with: {name: programa, path: TheGaming.exe}
+
+  instalador:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSAO: ${{ inputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: programa}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q nsis
+      - run: |
+          VERSAO=${VERSAO:-$(python3 -c "import json;print(json.load(open('changelog.json'))[0]['versao'])")}
+          makensis -V2 -WX "-DVERSAO=$VERSAO" instalador/instalador.nsi
+      - uses: actions/upload-artifact@v4
+        with: {name: instalador, path: TheGaming-Instalador.exe}
+
+  instalar:
+    needs: instalador
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: instalador}
+      - name: Instala, troca a Toca, instala por cima e remove?
+        shell: pwsh
+        run: ./.github/instalar.ps1

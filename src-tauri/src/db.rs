@@ -1,0 +1,374 @@
+//! Banco local (SQLite) e contas em cima dele.
+use rusqlite::{params, types::ValueRef, Connection, Result};
+use serde_json::{json, Map, Value};
+use std::path::Path;
+
+pub const TABLES: [&str; 9] = [
+    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "settings",
+];
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// O app ja se chamou Toca: traz a estante de la na primeira vez.
+pub fn migrate(old: &Path, new: &Path) -> bool {
+    if new.exists() || !old.exists() {
+        return false;
+    }
+    let ok = Connection::open(old).and_then(|c| c.execute("VACUUM INTO ?1", [new.display().to_string()])).is_ok();
+    if !ok {
+        let _ = std::fs::remove_file(new);
+    }
+    ok
+}
+
+pub fn open(path: &Path) -> Result<Connection> {
+    let c = Connection::open(path)?;
+    init(&c)?;
+    Ok(c)
+}
+
+pub fn init(c: &Connection) -> Result<()> {
+    c.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;
+        CREATE TABLE IF NOT EXISTS items(
+          id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, alt TEXT, cover TEXT,
+          status TEXT NOT NULL DEFAULT 'quero', season INTEGER NOT NULL DEFAULT 1,
+          progress REAL NOT NULL DEFAULT 0, total REAL, score REAL, link TEXT, notes TEXT,
+          genres TEXT, minutes INTEGER, fav INTEGER NOT NULL DEFAULT 0,
+          source TEXT, source_id TEXT, md_id TEXT, seasons TEXT,
+          latest_s INTEGER, latest REAL, exe TEXT,
+          created INTEGER NOT NULL, updated INTEGER NOT NULL, finished INTEGER);
+        CREATE UNIQUE INDEX IF NOT EXISTS items_src ON items(source, source_id) WHERE source IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS events(
+          id INTEGER PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          ts INTEGER NOT NULL, amount REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
+        CREATE TABLE IF NOT EXISTS schedule(
+          item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          season INTEGER NOT NULL DEFAULT 1, num REAL NOT NULL, at INTEGER NOT NULL,
+          notified INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(item, season, num));
+        CREATE TABLE IF NOT EXISTS tracks(
+          id INTEGER PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT,
+          cover TEXT, hidden INTEGER NOT NULL DEFAULT 0, UNIQUE(title, artist));
+        CREATE TABLE IF NOT EXISTS covers(key TEXT PRIMARY KEY, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS listens(
+          id INTEGER PRIMARY KEY, track INTEGER NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+          ts INTEGER NOT NULL, seconds REAL NOT NULL, app TEXT,
+          game INTEGER REFERENCES items(id) ON DELETE SET NULL);
+        CREATE INDEX IF NOT EXISTS listens_ts ON listens(ts);
+        CREATE TABLE IF NOT EXISTS sessions(
+          id INTEGER PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+          ts INTEGER NOT NULL, seconds REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS sessions_ts ON sessions(ts);
+        CREATE TABLE IF NOT EXISTS tasks(
+          id INTEGER PRIMARY KEY, item INTEGER REFERENCES items(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, period TEXT NOT NULL DEFAULT 'dia', done INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
+    )?;
+    // colunas que chegaram depois da 0.1.0
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0")] {
+        let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
+        if !has {
+            c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
+        }
+    }
+    Ok(())
+}
+
+/// Roda uma consulta e devolve as linhas como objetos JSON.
+pub fn rows(c: &Connection, sql: &str, p: &[&dyn rusqlite::ToSql]) -> Result<Vec<Value>> {
+    let mut st = c.prepare_cached(sql)?;
+    let names: Vec<String> = st.column_names().iter().map(|s| s.to_string()).collect();
+    let mut q = st.query(p)?;
+    let mut out = vec![];
+    while let Some(r) = q.next()? {
+        let mut m = Map::new();
+        for (i, n) in names.iter().enumerate() {
+            let v = match r.get_ref(i)? {
+                ValueRef::Null => Value::Null,
+                ValueRef::Integer(x) => json!(x),
+                ValueRef::Real(x) => json!(x),
+                ValueRef::Text(t) => json!(String::from_utf8_lossy(t)),
+                ValueRef::Blob(_) => Value::Null,
+            };
+            m.insert(n.clone(), v);
+        }
+        out.push(Value::Object(m));
+    }
+    Ok(out)
+}
+
+pub fn setting(c: &Connection, k: &str) -> Option<String> {
+    c.query_row("SELECT v FROM settings WHERE k=?1", [k], |r| r.get(0)).ok()
+}
+
+pub fn set_setting(c: &Connection, k: &str, v: &str) -> Result<()> {
+    c.execute("INSERT INTO settings(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=?2", [k, v])?;
+    Ok(())
+}
+
+fn to_sql(v: &Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value as S;
+    match v {
+        Value::Null => S::Null,
+        Value::Bool(b) => S::Integer(*b as i64),
+        Value::Number(n) => n.as_i64().map(S::Integer).unwrap_or_else(|| S::Real(n.as_f64().unwrap_or(0.0))),
+        Value::String(s) => S::Text(s.clone()),
+        o => S::Text(o.to_string()),
+    }
+}
+
+const EDITABLE: [&str; 21] = [
+    "kind", "title", "alt", "cover", "status", "season", "progress", "total", "score", "link",
+    "notes", "genres", "minutes", "fav", "source", "source_id", "seasons", "latest", "latest_s", "exe", "icon",
+];
+
+/// Cria (sem id) ou altera (com id) um item. So mexe nos campos enviados.
+pub fn save_item(c: &Connection, it: &Value) -> std::result::Result<i64, String> {
+    let e = |x: rusqlite::Error| match &x {
+        rusqlite::Error::SqliteFailure(f, _) if f.code == rusqlite::ErrorCode::ConstraintViolation => {
+            "Esse já está na sua estante.".to_string()
+        }
+        _ => x.to_string(),
+    };
+    let t = now();
+    let cols: Vec<&str> = EDITABLE.iter().copied().filter(|k| it.get(*k).is_some()).collect();
+    let mut vals: Vec<rusqlite::types::Value> = cols.iter().map(|k| to_sql(&it[*k])).collect();
+    let id = if let Some(id) = it["id"].as_i64() {
+        if cols.is_empty() {
+            return Ok(id);
+        }
+        let set: Vec<String> = cols.iter().enumerate().map(|(i, k)| format!("{k}=?{}", i + 1)).collect();
+        vals.push(t.into());
+        vals.push(id.into());
+        let n = vals.len();
+        c.execute(
+            &format!("UPDATE items SET {}, updated=?{} WHERE id=?{}", set.join(","), n - 1, n),
+            rusqlite::params_from_iter(vals),
+        )
+        .map_err(e)?;
+        id
+    } else {
+        if it["title"].as_str().unwrap_or("").trim().is_empty() {
+            return Err("Falta o título.".into());
+        }
+        let ph: Vec<String> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
+        c.execute(
+            &format!("INSERT INTO items({},created,updated) VALUES({},{t},{t})", cols.join(","), ph.join(",")),
+            rusqlite::params_from_iter(vals),
+        )
+        .map_err(e)?;
+        c.last_insert_rowid()
+    };
+    // guarda a data em que terminou (e limpa se voltou atras)
+    c.execute(
+        "UPDATE items SET finished=CASE WHEN status='completo' THEN COALESCE(finished,?2) ELSE NULL END WHERE id=?1",
+        params![id, t],
+    )
+    .map_err(e)?;
+    Ok(id)
+}
+
+/// Avanca/volta o progresso e registra no historico.
+pub fn bump(c: &Connection, id: i64, season: i64, progress: f64, amount: f64, status: &str) -> std::result::Result<(), String> {
+    save_item(c, &json!({"id": id, "season": season, "progress": progress, "status": status}))?;
+    if amount != 0.0 {
+        c.execute("INSERT INTO events(item,ts,amount) VALUES(?1,?2,?3)", params![id, now(), amount])
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn top_music(c: &Connection, from: i64, to: i64, limit: i64) -> Result<Value> {
+    let p: &[&dyn rusqlite::ToSql] = &[&from, &to, &limit];
+    let w = "FROM listens l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover
+             WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2";
+    Ok(json!({
+        "tracks": rows(c, &format!("SELECT t.id, t.title, t.artist, t.album, c.data AS cover, COUNT(*) AS plays, SUM(l.seconds) AS seconds {w} GROUP BY t.id ORDER BY plays DESC, seconds DESC LIMIT ?3"), p)?,
+        "artists": rows(c, &format!("SELECT t.artist, COALESCE((SELECT NULLIF(data,'') FROM covers WHERE key='artista|'||t.artist), MAX(c.data)) AS cover, COUNT(*) AS plays, SUM(l.seconds) AS seconds {w} AND t.artist<>'' GROUP BY t.artist ORDER BY plays DESC, seconds DESC LIMIT ?3"), p)?,
+        "albums": rows(c, &format!("SELECT t.album, t.artist, COALESCE((SELECT NULLIF(data,'') FROM covers WHERE key='album|'||t.artist||'|'||t.album), MAX(c.data)) AS cover, COUNT(*) AS plays, SUM(l.seconds) AS seconds {w} AND COALESCE(t.album,'')<>'' GROUP BY t.album, t.artist ORDER BY plays DESC, seconds DESC LIMIT ?3"), p)?,
+        "sum": rows(c, &format!("SELECT COUNT(*) AS plays, COALESCE(SUM(l.seconds),0) AS seconds, COUNT(DISTINCT t.id) AS tracks, COUNT(DISTINCT t.artist) AS artists {w} AND ?3>0"), p)?[0],
+    }))
+}
+
+pub fn stats(c: &Connection, from: i64, to: i64) -> Result<Value> {
+    let p: &[&dyn rusqlite::ToSql] = &[&from, &to];
+    Ok(json!({
+        "items": rows(c, "SELECT i.id, i.kind, i.title, i.cover, i.genres, i.minutes, i.score, SUM(e.amount) AS n
+            FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND e.ts<?2 GROUP BY i.id HAVING n>0 ORDER BY n DESC", p)?,
+        "games": rows(c, "SELECT i.id, i.kind, i.title, COALESCE(i.cover, i.icon) AS cover, i.genres, SUM(s.seconds) AS seconds, COUNT(*) AS n
+            FROM sessions s JOIN items i ON i.id=s.item WHERE s.ts>=?1 AND s.ts<?2 GROUP BY i.id ORDER BY seconds DESC", p)?,
+        "finished": rows(c, "SELECT id, kind, title, cover, score FROM items WHERE finished>=?1 AND finished<?2 ORDER BY COALESCE(score,0) DESC", p)?,
+        "months": rows(c, "SELECT m, SUM(ep) AS ep, SUM(cap) AS cap, SUM(jogo) AS jogo, SUM(musica) AS musica FROM (
+            SELECT strftime('%Y-%m', e.ts,'unixepoch','localtime') AS m,
+                   CASE WHEN i.kind IN ('anime','serie','filme') THEN e.amount ELSE 0 END AS ep,
+                   CASE WHEN i.kind IN ('manga','manhua','manhwa') THEN e.amount ELSE 0 END AS cap, 0 AS jogo, 0 AS musica
+              FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND e.ts<?2
+            UNION ALL SELECT strftime('%Y-%m', ts,'unixepoch','localtime'),0,0,seconds,0 FROM sessions WHERE ts>=?1 AND ts<?2
+            UNION ALL SELECT strftime('%Y-%m', l.ts,'unixepoch','localtime'),0,0,0,l.seconds FROM listens l JOIN tracks t ON t.id=l.track WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2
+            ) GROUP BY m ORDER BY m", p)?,
+        "days": rows(c, "SELECT COUNT(*) AS n FROM (
+            SELECT date(ts,'unixepoch','localtime') AS d FROM events WHERE ts>=?1 AND ts<?2
+            UNION SELECT date(ts,'unixepoch','localtime') FROM sessions WHERE ts>=?1 AND ts<?2)", p)?[0]["n"],
+        "game_music": rows(c, "SELECT i.title AS game, t.artist, COUNT(*) AS plays FROM listens l JOIN tracks t ON t.id=l.track JOIN items i ON i.id=l.game
+            WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2 AND t.artist<>'' GROUP BY i.id, t.artist ORDER BY plays DESC LIMIT 12", p)?,
+        "music": top_music(c, from, to, 5)?,
+    }))
+}
+
+/// Troca a imagem de um item, musica, artista ou album. `None` volta para a automatica.
+pub fn set_image(c: &Connection, tipo: &str, id: i64, chave: &str, url: Option<&str>) -> std::result::Result<(), String> {
+    let e = |x: rusqlite::Error| x.to_string();
+    if let Some(u) = url {
+        if !(u.starts_with("https://") || u.starts_with("data:image/")) || u.len() > 3_000_000 {
+            return Err("Use uma imagem do computador ou um endereço que comece com https://".into());
+        }
+    }
+    if tipo == "item" {
+        c.execute("UPDATE items SET cover=?2, img_try=0 WHERE id=?1", params![id, url]).map_err(e)?;
+        return Ok(());
+    }
+    let key = match tipo {
+        "musica" => format!("m|{id}"),
+        "artista" | "album" => format!("{tipo}|{chave}"),
+        _ => return Err("Tipo de imagem desconhecido.".into()),
+    };
+    match url {
+        Some(u) => c.execute("INSERT INTO covers(key,data) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET data=?2", params![key, u]).map_err(e)?,
+        None => c.execute("DELETE FROM covers WHERE key=?1", [&key]).map_err(e)?,
+    };
+    if tipo == "musica" {
+        c.execute("UPDATE tracks SET cover=?2 WHERE id=?1", params![id, url.map(|_| key)]).map_err(e)?;
+    }
+    Ok(())
+}
+
+pub fn export(c: &Connection) -> Result<Value> {
+    let mut m = Map::new();
+    m.insert("thegaming".into(), json!(1));
+    for t in TABLES {
+        m.insert(t.into(), json!(rows(c, &format!("SELECT * FROM {t}"), &[])?));
+    }
+    Ok(Value::Object(m))
+}
+
+/// Troca tudo pelo conteudo do backup. Se algo falhar, nada muda.
+pub fn import(c: &mut Connection, data: &Value) -> std::result::Result<(), String> {
+    if (data["thegaming"].as_i64() != Some(1) && data["toca"].as_i64() != Some(1)) || !data["items"].is_array() {
+        return Err("Esse arquivo não é um backup do The Gaming.".into());
+    }
+    let e = |x: rusqlite::Error| format!("Backup com problema, nada foi alterado: {x}");
+    let tx = c.transaction().map_err(e)?;
+    for t in TABLES.iter().rev() {
+        tx.execute(&format!("DELETE FROM {t}"), []).map_err(e)?;
+    }
+    for t in TABLES {
+        let cols: Vec<String> = rows(&tx, &format!("SELECT name FROM pragma_table_info('{t}')"), &[])
+            .map_err(e)?
+            .iter()
+            .map(|r| r["name"].as_str().unwrap_or("").to_string())
+            .collect();
+        for r in data[t].as_array().unwrap_or(&vec![]) {
+            let o = match r.as_object() {
+                Some(o) => o,
+                None => continue,
+            };
+            let ks: Vec<&String> = cols.iter().filter(|k| o.contains_key(*k)).collect();
+            let sql = format!(
+                "INSERT INTO {t}({}) VALUES({})",
+                ks.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","),
+                (1..=ks.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",")
+            );
+            tx.execute(&sql, rusqlite::params_from_iter(ks.iter().map(|k| to_sql(&o[*k])))).map_err(e)?;
+        }
+    }
+    tx.commit().map_err(e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn mem() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        init(&c).unwrap();
+        c
+    }
+    #[test]
+    fn item_progresso_e_fim() {
+        let c = mem();
+        let id = save_item(&c, &json!({"kind":"anime","title":"X","source":"anilist","source_id":"1","status":"andamento"})).unwrap();
+        assert!(save_item(&c, &json!({"kind":"anime","title":"X","source":"anilist","source_id":"1"})).unwrap_err().contains("estante"));
+        assert!(save_item(&c, &json!({"kind":"anime","title":" "})).is_err());
+        bump(&c, id, 1, 3.0, 3.0, "andamento").unwrap();
+        bump(&c, id, 1, 2.0, -1.0, "andamento").unwrap();
+        let s = stats(&c, 0, now() + 10).unwrap();
+        assert_eq!(s["items"][0]["n"], json!(2.0));
+        assert_eq!(s["months"][0]["ep"], json!(2.0));
+        bump(&c, id, 1, 12.0, 10.0, "completo").unwrap();
+        assert_eq!(stats(&c, 0, now() + 10).unwrap()["finished"].as_array().unwrap().len(), 1);
+        save_item(&c, &json!({"id":id,"status":"andamento"})).unwrap();
+        assert_eq!(stats(&c, 0, now() + 10).unwrap()["finished"].as_array().unwrap().len(), 0);
+    }
+    #[test]
+    fn imagens() {
+        let c = mem();
+        init(&c).unwrap(); // abrir de novo nao pode falhar
+        let id = save_item(&c, &json!({"kind":"jogo","title":"X"})).unwrap();
+        set_image(&c, "item", id, "", Some("https://x/y.png")).unwrap();
+        assert!(set_image(&c, "item", id, "", Some("http://x")).is_err());
+        assert!(set_image(&c, "item", id, "", Some("javascript:1")).is_err());
+        c.execute("INSERT INTO tracks(title,artist,album) VALUES('a','b','c')", []).unwrap();
+        c.execute("INSERT INTO listens(track,ts,seconds) VALUES(1,5,40)", []).unwrap();
+        set_image(&c, "musica", 1, "", Some("data:image/png;base64,AA")).unwrap();
+        let t = top_music(&c, 0, 10, 5).unwrap();
+        assert!(t["tracks"][0]["cover"].as_str().unwrap().starts_with("data:") && t["artists"][0]["cover"] == t["tracks"][0]["cover"]);
+        set_image(&c, "artista", 0, "b", Some("https://a/b")).unwrap();
+        set_image(&c, "album", 0, "b|c", Some("https://a/c")).unwrap();
+        let t = top_music(&c, 0, 10, 5).unwrap();
+        assert_eq!((t["artists"][0]["cover"].clone(), t["albums"][0]["cover"].clone()), (json!("https://a/b"), json!("https://a/c")));
+        set_image(&c, "musica", 1, "", None).unwrap();
+        assert!(top_music(&c, 0, 10, 5).unwrap()["tracks"][0]["cover"].is_null());
+    }
+    #[test]
+    fn traz_dados_da_toca() {
+        let d = std::env::temp_dir().join(format!("tg-mig-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (a, b) = (d.join("toca.db"), d.join("dados.db"));
+        let c = open(&a).unwrap(); // aberto de proposito, com o WAL cheio
+        save_item(&c, &json!({"kind":"jogo","title":"Meu"})).unwrap();
+        assert!(migrate(&a, &b) && !migrate(&a, &b));
+        assert_eq!(rows(&open(&b).unwrap(), "SELECT title FROM items", &[]).unwrap()[0]["title"], "Meu");
+        drop(c);
+        let _ = std::fs::remove_dir_all(d);
+    }
+    #[test]
+    fn abre_banco_da_0_1_0() {
+        let c = Connection::open_in_memory().unwrap();
+        init(&c).unwrap();
+        c.execute_batch("ALTER TABLE items DROP COLUMN icon; ALTER TABLE items DROP COLUMN img_try; INSERT INTO items(kind,title,created,updated) VALUES('jogo','X',1,1)").unwrap();
+        init(&c).unwrap();
+        assert_eq!(rows(&c, "SELECT icon, img_try FROM items", &[]).unwrap()[0], json!({"icon": null, "img_try": 0}));
+    }
+    #[test]
+    fn backup_vai_e_volta() {
+        let mut c = mem();
+        let id = save_item(&c, &json!({"kind":"jogo","title":"LoL","genres":["Ação"]})).unwrap();
+        c.execute("INSERT INTO tasks(item,name) VALUES(?1,'diaria')", [id]).unwrap();
+        c.execute("INSERT INTO tracks(title,artist) VALUES('a','b')", []).unwrap();
+        c.execute("INSERT INTO listens(track,ts,seconds,game) VALUES(1,5,40,?1)", [id]).unwrap();
+        let b = export(&c).unwrap();
+        c.execute("DELETE FROM items", []).unwrap();
+        import(&mut c, &b).unwrap();
+        assert_eq!(export(&c).unwrap(), b);
+        assert!(import(&mut c, &json!({"x":1})).is_err());
+        let mut ruim = b.clone();
+        ruim["items"][0]["title"] = Value::Null;
+        assert!(import(&mut c, &ruim).is_err());
+        assert_eq!(export(&c).unwrap(), b, "backup ruim nao pode apagar nada");
+    }
+}

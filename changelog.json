@@ -1,0 +1,23 @@
+[
+  {
+    "versao": "0.2.0",
+    "data": "2026-12-22",
+    "titulo": "Nome novo, atualização pelo app e imagens em tudo",
+    "itens": [
+      {"tipo": "aviso", "texto": "O app agora se chama The Gaming. A estante, as músicas e as horas que você já tinha na Toca vêm junto."},
+      {"tipo": "novo", "texto": "O app procura versão nova a cada 5 minutos e mostra o botão Atualizar agora. Ela baixa, confere, troca e reabre sozinha, sem mexer nos seus dados."},
+      {"tipo": "novo", "texto": "Capas e fotos entram sozinhas em jogos, músicas, álbuns e artistas quando o nome bate."},
+      {"tipo": "novo", "texto": "Dá para trocar qualquer imagem: buscar na internet, escolher do computador, colar com Ctrl+V ou usar um endereço."},
+      {"tipo": "novo", "texto": "O ícone do jogo é pego do próprio programa quando ele abre."},
+      {"tipo": "correcao", "texto": "Capas de jogos novos da Steam que não apareciam."}
+    ]
+  },
+  {
+    "versao": "0.1.0",
+    "data": "2026-12-22",
+    "titulo": "Primeira versão",
+    "itens": [
+      {"tipo": "novo", "texto": "Estante, agenda da semana, músicas mais ouvidas, rotina dos jogos e retrospectiva."}
+    ]
+  }
+]
