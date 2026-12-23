@@ -1516,6 +1516,20 @@ fn main() {
             std::thread::spawn(move || adianta_minis(h2, a2));
             let (h2, a2) = (h.clone(), a.clone());
             std::thread::spawn(move || discord::roda(h2, a2));
+            // teste automatico: corta de dentro do app, onde nao existe console
+            if let (Ok(p), Ok(_)) = (std::env::var("TG_TESTA_CORTE"), std::env::var("TG_AUTOTESTE")) {
+                let (h, a) = (h.clone(), a.clone());
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    if let Some(l) = std::fs::read_to_string(&p).ok().filter(|t| !t.is_empty()) {
+                        let ps = l.lines().map(|x| corte::Parte { path: x.trim().into(), de: 0.5, ate: 4.0 }).collect();
+                        let t = Instant::now();
+                        let r = corte::faz(&h, &a, ps, 20, false, "Teste de ação".into(), "Jogo".into());
+                        let _ = std::fs::write(a.dir.join("corte.json"), json!({"r": r.as_ref().ok(), "erro": r.as_ref().err(), "seg": t.elapsed().as_secs_f64()}).to_string());
+                        break;
+                    }
+                });
+            }
             std::thread::spawn(move || watch(h, a));
             Ok(())
         })

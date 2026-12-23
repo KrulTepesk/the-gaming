@@ -12,6 +12,7 @@
       {"tipo": "novo", "texto": "Pasta dos baixados: mostre onde você baixa animes, séries, filmes e mangás, e o app liga cada arquivo à ficha certa."},
       {"tipo": "novo", "texto": "Chegou um episódio ou capítulo na pasta: o app avisa, e ele aparece em Hoje, pronto para abrir."},
       {"tipo": "novo", "texto": "Mostrar no Discord o que você está vendo ou lendo, com a capa. Ligue em Ajustes."},
+      {"tipo": "correcao", "texto": "As miniaturas dos clipes ainda demoravam muito para ser criadas, uns 20 segundos cada. Agora levam menos de 1."},
       {"tipo": "correcao", "texto": "Salvar a ficha de um jogo da Epic Games ou da Battle.net estragava o link dele. Os que já tinham estragado foram consertados."}
     ]
   },

@@ -10,6 +10,7 @@ ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1280x720:r=30:d=9' -c:v libx264 -pres
 ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$dis\League of Legends_26296f44-1135-465d-bc9b-eeb779f1f534.mp4"
 if ((Get-ChildItem $t -Recurse -File).Count -lt 5) { throw 'nao criou os videos' }
 
+$env:TG_TESTA_CORTE = "$t\pede.txt"
 $aviso = Join-Path $env:RUNNER_TEMP 'vid.json'; $env:TG_AUTOTESTE = $aviso; $env:TG_DIR = Join-Path $env:RUNNER_TEMP 'dados-vid'
 function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$env:TG_DIR\dados.db',timeout=20);r=c.execute(sys.argv[1]).fetchall();c.commit();print(json.dumps(r))" $sql }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -69,7 +70,7 @@ $o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
 function Cores { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $cores = @{}
   for ($x = 244; $x -lt 700; $x += 5) { for ($y = 268; $y -lt 385; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }; $cores.Count }
 $t0 = Get-Date; for ($i = 0; $i -lt 60 -and @(Get-ChildItem "$env:TG_DIR\minis\*.jpg" -ErrorAction SilentlyContinue).Count -lt 2; $i++) { Start-Sleep -Milliseconds 500 }; Write-Host "miniaturas guardadas em $([int]((Get-Date) - $t0).TotalSeconds) s, mais uns 7 s da abertura da aba"
-Get-Content "$env:TG_DIR\minis\tempo.log" -ErrorAction SilentlyContinue | Out-Host; Start-Sleep 2; Write-Host "$(Cores) cores"
+$lt = Get-Content "$env:TG_DIR\minis\tempo.log"; $lt | Out-Host; if ($lt -match 'imagem ([3-9]|\d{2,})\.\d+s') { throw 'Miniatura demorou mais de 3 segundos' }; Start-Sleep 2; Write-Host "$(Cores) cores"
 Foto 'clipes' | Out-Null
 if ((Cores) -lt 5) {
   Get-ChildItem "$env:TG_DIR\minis" -Recurse -ErrorAction SilentlyContinue | Out-Host
@@ -78,6 +79,11 @@ if ((Cores) -lt 5) {
   Get-ChildItem "$t\m" | Out-Host; Get-Content "$t\m.log" -Tail 40 | Out-Host; throw 'As miniaturas dos clipes nao apareceram'
 }
 Write-Host 'ok: clipes com miniatura'
+# corta e junta de dentro do app
+@((Get-ChildItem $lol)[0].FullName, (Get-ChildItem $dis)[0].FullName) | Set-Content "$t\pede.txt" -Encoding utf8
+Espera 'o app corta e junta' { Test-Path "$env:TG_DIR\corte.json" } 90
+$cj = Get-Content "$env:TG_DIR\corte.json" -Raw -Encoding utf8; Write-Host $cj; $cj = $cj | ConvertFrom-Json
+if ($cj.erro -or -not (Test-Path -LiteralPath $cj.r.path) -or -not $cj.r.copiou) { Get-Content "$env:TG_DIR\cortes\erro.txt" -ErrorAction SilentlyContinue | Out-Host; throw 'O app nao cortou' }
 if (@(Get-ChildItem "$env:TG_DIR\minis\*.jpg").Count -lt 2) { throw 'As miniaturas nao ficaram guardadas' }; Write-Host 'ok: miniaturas guardadas'
 # so informa: quanto demora num clipe de 1 minuto em 1080p60
 ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1920x1080:r=60:d=10' -vf noise=alls=12:allf=t -c:v libx264 -preset ultrafast -b:v 11M -g 300 -pix_fmt yuv420p "$t\dez.mp4"

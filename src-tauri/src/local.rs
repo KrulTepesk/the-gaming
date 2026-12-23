@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
 
@@ -353,11 +354,17 @@ fn mini_chave(path: &str, m: &std::fs::Metadata) -> String {
 fn mini_mpv(mpv: &Path, path: &str, t: &Path) -> Option<Vec<u8>> {
     std::fs::create_dir_all(t).ok()?;
     let mut cmd = std::process::Command::new(mpv);
-    cmd.args(["--no-config", "--load-scripts=no", "--ytdl=no", "--no-audio", "--no-sub", "--frames=1", "--start=10%", "--hr-seek=no", "--vd-lavc-threads=2", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display())).arg("--").arg(path);
+    cmd.args(["--no-config", "--no-terminal", "--load-scripts=no", "--ytdl=no", "--no-audio", "--no-sub", "--frames=1", "--start=10%", "--hr-seek=no", "--vd-lavc-threads=2", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display()));
     crate::player::discreto(&mut cmd);
+    // dentro do app (sem console), o mpv grava a imagem e nao fecha: por isso nao espera ele sair
+    cmd.arg("--").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let pronta = || std::fs::read_dir(t).ok().and_then(|mut l| l.next()).and_then(|x| x.ok()).and_then(|f| std::fs::read(f.path()).ok()).filter(|b| b.starts_with(&[0xff, 0xd8]) && b.ends_with(&[0xff, 0xd9]));
+    let mut b = None;
     if let Ok(mut f) = cmd.spawn() {
         for _ in 0..1000 {
-            if matches!(f.try_wait(), Ok(Some(_)) | Err(_)) {
+            let saiu = matches!(f.try_wait(), Ok(Some(_)) | Err(_));
+            b = pronta();
+            if saiu || b.is_some() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -365,7 +372,6 @@ fn mini_mpv(mpv: &Path, path: &str, t: &Path) -> Option<Vec<u8>> {
         let _ = f.kill();
         let _ = f.wait();
     }
-    let b = std::fs::read_dir(t).ok().and_then(|mut l| l.next()).and_then(|x| x.ok()).and_then(|f| std::fs::read(f.path()).ok()).filter(|b| !b.is_empty());
     let _ = std::fs::remove_dir_all(t);
     b
 }

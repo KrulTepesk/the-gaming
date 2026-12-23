@@ -29,10 +29,10 @@ pub struct Parte {
     pub ate: f64,
 }
 
-const FIXO: [&str; 5] = ["--no-config", "--load-scripts=no", "--ytdl=no", "--no-sub", "--msg-level=all=error,statusline=status"];
+const FIXO: [&str; 6] = ["--no-config", "--input-terminal=no", "--load-scripts=no", "--ytdl=no", "--no-sub", "--msg-level=all=error,statusline=status"];
 
-/// Roda o mpv e entrega o que ele escreve, pedaco por pedaco. Devolve se terminou bem e o final do texto.
-fn roda(mut c: Command, para: Option<&AtomicBool>, mut diz: impl FnMut(&str)) -> R<(bool, String)> {
+/// Roda o mpv e entrega o que ele escreve, pedaco por pedaco. Se `diz` devolver true, ja basta e o mpv e fechado. Devolve se terminou bem e o final do texto.
+fn roda(mut c: Command, para: Option<&AtomicBool>, mut diz: impl FnMut(&str) -> bool) -> R<(bool, String)> {
     player::discreto(&mut c);
     let mut f = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| "O Windows não deixou abrir o player. O antivírus pode ter bloqueado.")?;
     sys::tie(&f);
@@ -58,8 +58,13 @@ fn roda(mut c: Command, para: Option<&AtomicBool>, mut diz: impl FnMut(&str)) ->
         }
         match rx.recv_timeout(std::time::Duration::from_millis(200)) {
             Ok(t) => {
-                diz(&t);
+                let basta = diz(&t);
                 fim.push_str(&t);
+                if basta {
+                    let _ = f.kill();
+                    let _ = f.wait();
+                    return Ok((true, fim));
+                }
                 if fim.len() > 8000 {
                     fim = fim.chars().skip(fim.chars().count().saturating_sub(4000)).collect();
                 }
@@ -77,7 +82,7 @@ pub fn sonda(mpv: &Path, path: &str) -> Option<Info> {
     let mut c = Command::new(mpv);
     c.args(FIXO).args(["--vo=null", "--ao=null", "--frames=1", "--term-status-msg=<I|${=duration}|${=width}|${=height}|${=container-fps}|${=track-list}|I>"]).arg("--").arg(path);
     let mut t = String::new();
-    roda(c, None, |x| t.push_str(x)).ok()?;
+    roda(c, None, |x| { t.push_str(x); le_info(&t).is_some() }).ok()?;
     le_info(&t)
 }
 
@@ -202,6 +207,7 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para
                     diz(p, tentativa > 0);
                 }
             }
+            false
         });
         let (ok, fim) = r.inspect_err(|_| { let _ = std::fs::remove_file(&t); })?;
         let tam = std::fs::metadata(&t).map(|m| m.len()).unwrap_or(0);
