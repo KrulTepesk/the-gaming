@@ -1,22 +1,18 @@
 {
-  "versao": "0.6.1",
-  "titulo": "Clipes do Discord juntos por jogo",
+  "versao": "0.6.2",
+  "titulo": "Avisos com o nome certo",
   "itens": [
     {
       "tipo": "correcao",
-      "texto": "Cada clipe do Discord virava um jogo separado, por causa do código no nome do arquivo. Agora ficam todos na sessão do jogo certo."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "A data do clipe é a de quando ele foi gravado, mesmo se você copiou o arquivo para outra pasta."
+      "texto": "Os avisos do Windows ainda apareciam como The Gaming. Agora aparecem como Tsuzuku, com o ícone novo."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.1/Tsuzuku.exe",
-    "sha256": "cc06c0a4f3b1e719ddbe692f65b6e7cfc6e5ff0e403cf089df4018996eda5e82"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.2/Tsuzuku.exe",
+    "sha256": "0c3996c04b9f9eb01616efa2d8bb05082ed32dac438ef52ff6e07cc9a5217bb5"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.1/Tsuzuku-Instalador.exe",
-    "sha256": "53f30859ff7e9ccfc909578e6d80024c840b5ce02a24012a3d6ecd7c2161bf22"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.2/Tsuzuku-Instalador.exe",
+    "sha256": "30bdb35be449112e57d168093cf51b93d6c78e962b154189436ac8771cb0fb4f"
   }
 }
