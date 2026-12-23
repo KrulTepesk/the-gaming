@@ -99,8 +99,9 @@ fn receita(fx: &Fx, w: u32, h: u32, q: f64, lento: Option<(f64, f64, f64)>, dur:
     match fx.pe.as_str() {
         "corta" => g.push(format!("{v0}crop=w='min(iw,ih*9/16)':h=ih:x='(iw-ow)*{:.4}':y=0,scale={w}:{h},{fim}", fx.x.clamp(0.0, 1.0))),
         "inteiro" => {
+            // nada de gblur: ele derruba o mpv no Windows
             g.push(format!("{v0}split[g][f]"));
-            g.push(format!("[g]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},scale={}:{},gblur=sigma=8,scale={w}:{h}[g1]", w / 8 * 2, h / 8 * 2));
+            g.push(format!("[g]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},scale={}:{},boxblur=8:2,scale={w}:{h}[g1]", w / 8 * 2, h / 8 * 2));
             g.push(format!("[f]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2[f1]"));
             g.push(format!("[g1][f1]overlay=(W-w)/2:(H-h)/2,{fim}"));
         }
