@@ -1,8 +1,10 @@
-# The Gaming
+<img src="src-tauri/icons/icon.png" width="96" alt="">
+
+# Tsuzuku
 
 Sua central de animes, mangás, manhuas, séries, filmes, jogos e música, para Windows. Feito em Rust (Tauri 2).
 
-**[Baixar o instalador](https://github.com/KrulTepesk/the-gaming/releases/latest/download/TheGaming-Instalador.exe)**
+**[Baixar o instalador](https://github.com/KrulTepesk/tsuzuku/releases/latest/download/Tsuzuku-Instalador.exe)**
 
 Depois de instalado, as versões novas chegam pelo próprio app.
 
@@ -16,4 +18,4 @@ Compilar: `cd src-tauri`, `cargo test`, `cargo build --release`.
 
 Publicar: aumente a versão no `src-tauri/Cargo.toml`, escreva as novidades no topo do `changelog.json` e rode **Publicar versão** na aba Actions.
 
-Os dados ficam em `%LOCALAPPDATA%\com.krul.thegaming`.
+Os dados ficam em `%LOCALAPPDATA%\com.krul.thegaming` (até a 0.4.1 o app se chamava The Gaming, e a pasta continuou a mesma).

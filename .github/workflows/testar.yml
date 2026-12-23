@@ -43,8 +43,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cargo build --locked --release
           if ($LASTEXITCODE) { exit 1 }
-          Copy-Item target/release/thegaming.exe ../TheGaming.exe
-          "{0:N1} MB" -f ((Get-Item ../TheGaming.exe).Length / 1MB)
+          Copy-Item target/release/tsuzuku.exe ../Tsuzuku.exe
+          "{0:N1} MB" -f ((Get-Item ../Tsuzuku.exe).Length / 1MB)
       - name: Os sites respondem? (só informa)
         working-directory: src-tauri
         continue-on-error: true
@@ -61,7 +61,9 @@ jobs:
         if: always()
         with: {name: prints, path: prints, if-no-files-found: ignore}
       - uses: actions/upload-artifact@v4
-        with: {name: programa, path: TheGaming.exe}
+        with: {name: programa, path: Tsuzuku.exe}
+      - uses: actions/upload-artifact@v4
+        with: {name: teste-atualiza, path: teste-atualiza.exe}
 
   instalador:
     needs: windows
@@ -78,7 +80,7 @@ jobs:
           VERSAO=${VERSAO:-$(python3 -c "import json;print(json.load(open('changelog.json'))[0]['versao'])")}
           makensis -V2 -WX "-DVERSAO=$VERSAO" instalador/instalador.nsi
       - uses: actions/upload-artifact@v4
-        with: {name: instalador, path: TheGaming-Instalador.exe}
+        with: {name: instalador, path: Tsuzuku-Instalador.exe}
 
   instalar:
     needs: instalador
@@ -88,6 +90,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: instalador}
-      - name: Instala, troca a Toca, instala por cima e remove?
+      - uses: actions/download-artifact@v4
+        with: {name: teste-atualiza}
+      - name: Sai do The Gaming 0.4.1 sozinho, instala por cima e remove?
         shell: pwsh
         run: ./.github/instalar.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: prints-instalador, path: prints, if-no-files-found: ignore}

@@ -23,7 +23,7 @@ public static class J {
 }
 '@
 $site = Start-Process python -ArgumentList '.github/site.py', $conta -PassThru -NoNewWindow
-$p = Start-Process ./TheGaming.exe -PassThru
+$p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'a janela abre' { (Test-Path $aviso) -and (Get-Content $aviso -Raw) -like '*Edg/*' } 120
 Banco "INSERT INTO items(kind,title,status,progress,total,minutes,created,updated) VALUES('anime','86 EIGHTY-SIX','andamento',3,11,24,1,1)" | Out-Null
 Banco "INSERT INTO items(kind,title,status,progress,link,created,updated) VALUES('manhua','Tales of Demons and Gods','andamento',400,'http://127.0.0.1:8123/manga/tales/capitulo-412',1,1)" | Out-Null
@@ -40,7 +40,7 @@ Start-Sleep 4
 foreach ($k in 'TALES'.ToCharArray()) { [J]::Tecla([byte][char]$k) }
 Start-Sleep 1; Foto 'rapida'
 [J]::Tecla(0x0D)
-Espera 'Enter abre o leitor' { [J]::Lista() -match 'Tales of Demons and Gods.*The Gaming' } 30
+Espera 'Enter abre o leitor' { [J]::Lista() -match 'Tales of Demons and Gods.*Tsuzuku' } 30
 Espera 'o leitor salva o capitulo 412' { (Banco "SELECT progress FROM items WHERE kind='manhua'") -eq '[[412.0]]' } 60
 Foto 'leitor'; Start-Sleep 5
 $c = Get-Content $conta -Raw; Write-Host "a pagina conseguiu: $c"
@@ -50,10 +50,10 @@ if ([J]::Lista() -match 'Busca r') { throw 'A busca rapida devia ter fechado' }
 
 # reabre com o celular ligado
 $p | Stop-Process -Force; Start-Sleep 3; Remove-Item $aviso
-$p = Start-Process ./TheGaming.exe -PassThru
+$p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'reabre' { Test-Path $aviso } 120
 $t = Banco "SELECT v FROM settings WHERE k='tel_token'"; Write-Host "codigo do celular criado: $($t.Length -gt 10)"
-if ((Invoke-WebRequest http://127.0.0.1:47812/ -UseBasicParsing).Content -notlike '*The Gaming*') { throw 'O celular nao abre' }
+if ((Invoke-WebRequest http://127.0.0.1:47812/ -UseBasicParsing).Content -notlike '*Tsuzuku*') { throw 'O celular nao abre' }
 $sem = Invoke-WebRequest http://127.0.0.1:47812/api/estante -SkipHttpErrorCheck
 if ($sem.StatusCode -ne 401) { throw "Sem codigo devia negar: $($sem.StatusCode)" }
 $cod = ($(Banco "SELECT v FROM settings WHERE k='tel_token'") | ConvertFrom-Json)[0]

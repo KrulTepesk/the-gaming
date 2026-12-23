@@ -614,7 +614,7 @@ fn export(app: AppHandle, s: State<App>, name: String) -> R<String> {
 async fn import(s: State<'_, App>, text: String) -> R<()> {
     let a = s.inner().clone();
     bg(move || {
-        let v: Value = serde_json::from_str(&text).map_err(|_| "Esse arquivo não é um backup do The Gaming.".to_string())?;
+        let v: Value = serde_json::from_str(&text).map_err(|_| "Esse arquivo não é um backup do Tsuzuku.".to_string())?;
         db::import(&mut a.db.lock().unwrap(), &v)
     })
     .await
@@ -628,7 +628,7 @@ fn show(app: &AppHandle) {
         return;
     }
     let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("The Gaming")
+        .title("Tsuzuku")
         .inner_size(1180.0, 780.0)
         .min_inner_size(760.0, 540.0)
         .center()
@@ -680,7 +680,7 @@ fn watch(app: AppHandle, a: App) {
             let modo = db::setting(&a.db.lock().unwrap(), "auto").unwrap_or("perguntar".into());
             if modo != "nao" {
                 let mut w = sys::windows_titles();
-                w.retain(|x| !x.contains("The Gaming"));
+                w.retain(|x| x != "Tsuzuku" && !x.ends_with(" - Tsuzuku"));
                 if let Some(s) = snap.as_ref().filter(|s| s.playing) {
                     w.push(format!("{} {}", s.title, s.artist));
                 }
@@ -811,7 +811,8 @@ fn main() {
         .setup(|app| {
             let dir = std::env::var("TG_DIR").map(Into::into).or_else(|_| app.path().app_local_data_dir())?;
             std::fs::create_dir_all(&dir)?;
-            let icon = dir.join("icone.png");
+            let _ = std::fs::remove_file(dir.join("icone.png"));
+            let icon = dir.join("tsuzuku.png"); // nome novo: o Windows guarda copia do icone antigo
             let _ = std::fs::write(&icon, include_bytes!("../icons/icon.png"));
             sys::register(&icon.display().to_string());
             let banco = dir.join("dados.db");
@@ -841,11 +842,11 @@ fn main() {
             std::thread::spawn(move || update::run(up));
 
             let h = app.handle().clone();
-            let abrir = MenuItem::with_id(app, "abrir", "Abrir o The Gaming", true, None::<&str>)?;
+            let abrir = MenuItem::with_id(app, "abrir", "Abrir o Tsuzuku", true, None::<&str>)?;
             let sair = MenuItem::with_id(app, "sair", "Sair", true, None::<&str>)?;
             TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("The Gaming")
+                .icon(tauri::include_image!("icons/32x32.png"))
+                .tooltip("Tsuzuku")
                 .menu(&Menu::with_items(app, &[&abrir, &sair])?)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id.as_ref() {

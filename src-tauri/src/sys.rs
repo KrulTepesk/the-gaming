@@ -301,16 +301,16 @@ mod imp {
     /// Da nome e icone aos avisos do Windows.
     pub fn register(icon: &str) {
         let k = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AUMID}"));
-        reg_set(PCWSTR(k.as_ptr()), w!("DisplayName"), "The Gaming");
+        reg_set(PCWSTR(k.as_ptr()), w!("DisplayName"), "Tsuzuku");
         reg_set(PCWSTR(k.as_ptr()), w!("IconUri"), icon);
         // clicar no aviso abre o app
         if let Ok(exe) = std::env::current_exe() {
-            reg_set(w!("Software\\Classes\\the-gaming"), w!(""), "URL:The Gaming");
+            reg_set(w!("Software\\Classes\\the-gaming"), w!(""), "URL:Tsuzuku");
             reg_set(w!("Software\\Classes\\the-gaming"), w!("URL Protocol"), "");
             reg_set(w!("Software\\Classes\\the-gaming\\shell\\open\\command"), w!(""), &format!("\"{}\" --aviso \"%1\"", exe.display()));
         }
         // depois de se atualizar, a lista de Aplicativos do Windows mostra a versao certa
-        let un = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TheGaming");
+        let un = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Tsuzuku");
         unsafe {
             if RegGetValueW(HKEY_CURRENT_USER, un, w!("DisplayName"), RRF_RT_REG_SZ, None, None, None).is_ok() {
                 reg_set(un, w!("DisplayVersion"), crate::update::version());
@@ -342,22 +342,30 @@ mod imp {
         let _ = f();
     }
 
+    /// Pasta onde o instalador pos o app quando ele ainda se chamava The Gaming.
+    pub fn old_install() -> Option<std::path::PathBuf> {
+        reg_get(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TheGaming", "InstallLocation").map(Into::into)
+    }
+
     const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     pub fn autostart_get() -> bool {
-        unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, w!("TheGaming"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+        // "TheGaming" e o nome de antes da 0.5.0
+        [w!("Tsuzuku"), w!("TheGaming")].iter().any(|n| unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, *n, RRF_RT_REG_SZ, None, None, None).is_ok() })
     }
     pub fn autostart_set(on: bool) -> bool {
+        unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("TheGaming")); }
         if !on {
-            unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("TheGaming")); }
+            unsafe { let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Tsuzuku")); }
             return !autostart_get();
         }
-        std::env::current_exe().map(|p| reg_set(RUN, w!("TheGaming"), &format!("\"{}\" --bandeja", p.display()))).unwrap_or(false)
+        std::env::current_exe().map(|p| reg_set(RUN, w!("Tsuzuku"), &format!("\"{}\" --bandeja", p.display()))).unwrap_or(false)
     }
 }
 
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    pub fn old_install() -> Option<std::path::PathBuf> { None }
     pub fn init() {}
     /// Em teste, le a musica de um arquivo JSON.
     pub fn now_playing() -> Option<Snap> {

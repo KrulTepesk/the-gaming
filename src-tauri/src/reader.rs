@@ -47,7 +47,7 @@ pub fn open(app: &AppHandle, a: &App, id: i64) -> Result<(), String> {
     *app.state::<Reader>().0.lock().unwrap() = Some(Open { item: id, title: title.clone(), page: title.clone(), chapter: None, secs: 0.0, done: false });
     let (base, base2, h) = (url.clone(), url.clone(), app.clone());
     WebviewWindowBuilder::new(app, "leitor", WebviewUrl::External(url))
-        .title(format!("{title} - The Gaming"))
+        .title(format!("{title} - Tsuzuku"))
         .inner_size(1000.0, 900.0)
         .min_inner_size(420.0, 480.0)
         .center()
@@ -101,7 +101,7 @@ pub fn tick(app: &AppHandle, a: &App, dt: f64) {
         mal::enqueue(&c, id);
     }
     drop(c);
-    let _ = w.set_title(&format!("{title} - cap. {n}{} - The Gaming", if salvo { " salvo" } else { "" }));
+    let _ = w.set_title(&format!("{title} - cap. {n}{} - Tsuzuku", if salvo { " salvo" } else { "" }));
     let _ = app.emit("changed", ());
     if salvo {
         let _ = app.emit("marquei", json!({"title": title, "num": n, "kind": "manga"}));

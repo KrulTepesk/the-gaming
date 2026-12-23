@@ -78,8 +78,8 @@ fn connect2(a: &App, cid: &str) -> Result<String, String> {
         let q = req.split(' ').nth(1).unwrap_or("").to_string();
         let g = |k: &str| q.split_once('?').and_then(|x| x.1.split('&').find_map(|p| p.strip_prefix(&format!("{k}=")).map(String::from)));
         let ok = q.starts_with("/mal?") && g("state").as_deref() == Some(state.as_str());
-        let msg = if !ok { "Nada por aqui." } else if g("code").is_some() { "Pronto! Pode fechar esta aba e voltar para o The Gaming." } else { "Você não autorizou. Pode fechar esta aba." };
-        let body = format!("<!doctype html><meta charset=utf-8><title>The Gaming</title><body style='font:20px sans-serif;background:#191b22;color:#f3efe4;display:grid;place-items:center;height:90vh'>{msg}");
+        let msg = if !ok { "Nada por aqui." } else if g("code").is_some() { "Pronto! Pode fechar esta aba e voltar para o Tsuzuku." } else { "Você não autorizou. Pode fechar esta aba." };
+        let body = format!("<!doctype html><meta charset=utf-8><title>Tsuzuku</title><body style='font:20px sans-serif;background:#191b22;color:#f3efe4;display:grid;place-items:center;height:90vh'>{msg}");
         let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         if ok {
             break g("code").ok_or("Você não autorizou no MyAnimeList.")?;

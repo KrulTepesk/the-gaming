@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "The Gaming",
+  "productName": "Tsuzuku",
   "identifier": "com.krul.thegaming",
   "build": { "frontendDist": "../ui" },
   "app": {

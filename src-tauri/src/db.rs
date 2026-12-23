@@ -392,7 +392,7 @@ pub fn export(c: &Connection) -> Result<Value> {
 /// Troca tudo pelo conteudo do backup. Se algo falhar, nada muda.
 pub fn import(c: &mut Connection, data: &Value) -> std::result::Result<(), String> {
     if (data["thegaming"].as_i64() != Some(1) && data["toca"].as_i64() != Some(1)) || !data["items"].is_array() {
-        return Err("Esse arquivo não é um backup do The Gaming.".into());
+        return Err("Esse arquivo não é um backup do Tsuzuku.".into());
     }
     let e = |x: rusqlite::Error| format!("Backup com problema, nada foi alterado: {x}");
     let tx = c.transaction().map_err(e)?;

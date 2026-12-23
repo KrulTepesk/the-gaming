@@ -17,7 +17,7 @@ pub fn agent() -> &'static ureq::Agent {
     A.get_or_init(|| {
         let mut b = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(20))
-            .user_agent(concat!("TheGaming/", env!("CARGO_PKG_VERSION"), " (https://github.com/KrulTepesk/the-gaming)"));
+            .user_agent(concat!("Tsuzuku/", env!("CARGO_PKG_VERSION"), " (https://github.com/KrulTepesk/tsuzuku)"));
         if let Ok(t) = native_tls::TlsConnector::new() {
             b = b.tls_connector(std::sync::Arc::new(t));
         }
@@ -550,6 +550,7 @@ mod tests {
             Ok(v) if !v.is_empty() => println!("ok   filme de cinema: {} {} | {:?}", v[0]["title"], v[0]["cover"], v[0]["source_id"].as_str().and_then(crate::extras::movie_info)),
             x => { println!("ERRO filmes: {x:?}"); ruim.push("filmes") }
         }
+        crate::update::nomes_do_repositorio();
         let c = rusqlite::Connection::open_in_memory().unwrap();
         crate::db::init(&c).unwrap();
         for i in [json!({"kind":"jogo","title":"Portal 2","source":"steam","source_id":"620","status":"quero"}), json!({"kind":"anime","title":"One Piece","source":"anilist","source_id":"21","status":"andamento","score":9})] {

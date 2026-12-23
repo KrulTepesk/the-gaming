@@ -10,7 +10,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
-const REPO: &str = "KrulTepesk/the-gaming";
+const REPO: &str = "KrulTepesk/tsuzuku";
+/// Nome do repositorio ate a 0.4.1. O GitHub redireciona, e o versao.json ainda usa ele por causa dos apps antigos.
+const REPO_ANTIGO: &str = "KrulTepesk/the-gaming";
 const LIMIT: u64 = 200 << 20;
 pub const CHANGELOG: &str = include_str!("../../changelog.json");
 
@@ -67,7 +69,7 @@ fn fetch() -> Result<Value, String> {
 fn allowed(u: &str) -> bool {
     let ok = match test_base() {
         Some(b) => u.starts_with(&format!("{b}/")),
-        None => u.starts_with(&format!("https://github.com/{REPO}/releases/download/")),
+        None => [REPO, REPO_ANTIGO].iter().any(|r| u.starts_with(&format!("https://github.com/{r}/releases/download/"))),
     };
     ok && !u.contains("..")
 }
@@ -105,14 +107,14 @@ impl Updater {
         if let Some(v) = tell {
             let focada = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
             if !focada {
-                sys::toast(&format!("Saiu o The Gaming {v}"), "Clique para abrir e atualizar.");
+                sys::toast(&format!("Saiu o Tsuzuku {v}"), "Clique para abrir e atualizar.");
             }
         }
         r.is_ok()
     }
 
-    fn download(&self, app: &AppHandle, m: &Value) -> Result<Vec<u8>, String> {
-        let u = m["windows"]["url"].as_str().unwrap_or("");
+    fn download(&self, app: &AppHandle, arq: &Value) -> Result<Vec<u8>, String> {
+        let u = arq["url"].as_str().unwrap_or("");
         if !allowed(u) {
             return Err("O endereço da atualização não é do repositório oficial.".into());
         }
@@ -137,7 +139,7 @@ impl Updater {
                 let _ = app.emit("update", self.state());
             }
         }
-        if !sha(&buf).eq_ignore_ascii_case(m["windows"]["sha256"].as_str().unwrap_or("").trim()) {
+        if !sha(&buf).eq_ignore_ascii_case(arq["sha256"].as_str().unwrap_or("").trim()) {
             return Err("O arquivo baixado não confere com o publicado, então não instalei. Tente mais tarde.".into());
         }
         Ok(buf)
@@ -156,7 +158,7 @@ impl Updater {
         };
         let _ = app.emit("update", self.state());
         let r = (|| {
-            let b = self.download(app, &m)?;
+            let b = self.download(app, &m["windows"])?;
             let exe = std::env::current_exe().map_err(|_| "Não achei o arquivo do app.")?;
             swap(&exe, &b, Duration::from_millis(2500))?;
             if std::process::Command::new(&exe).args(["--espera", &std::process::id().to_string()]).spawn().is_err() {
@@ -182,6 +184,30 @@ impl Updater {
     }
 }
 
+/// Ate a 0.4.1 o app se chamava The Gaming e a troca de versao mantem o nome do arquivo. Uma vez so,
+/// roda o instalador novo em silencio: ele troca programa, atalhos e registro, e reabre o app.
+fn rename_install(app: &AppHandle) -> Option<()> {
+    let exe = std::env::current_exe().ok()?;
+    if !exe.file_stem()?.eq_ignore_ascii_case("TheGaming") || sys::old_install()?.canonicalize().ok()? != exe.parent()?.canonicalize().ok()? {
+        return None;
+    }
+    let a = app.state::<crate::App>();
+    let n: i64 = crate::db::setting(&a.db.lock().unwrap(), "troca_nome").and_then(|x| x.parse().ok()).unwrap_or(0);
+    if n >= 5 {
+        return None; // algo bloqueia nesta maquina: segue funcionando com o arquivo antigo
+    }
+    let m = fetch().ok()?;
+    let b = app.state::<Updater>().download(app, &m["instalador"]).ok()?;
+    let _ = crate::db::set_setting(&a.db.lock().unwrap(), "troca_nome", &(n + 1).to_string());
+    let p = std::env::temp_dir().join(format!("Tsuzuku-Instalador-{}.exe", std::process::id()));
+    std::fs::write(&p, b).ok()?;
+    let aberta = app.get_webview_window("main").is_some();
+    // o instalador fecha este programa; se ele nao abrir, nada muda
+    std::process::Command::new(&p).args(["/S", if aberta { "/ABRIR" } else { "/BANDEJA" }]).spawn().ok()?;
+    std::thread::sleep(Duration::from_secs(60));
+    Some(())
+}
+
 fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -190,6 +216,7 @@ fn sha(b: &[u8]) -> String {
 pub fn run(app: AppHandle) {
     std::thread::spawn(cleanup);
     let mut retry = 15;
+    rename_install(&app);
     loop {
         let up = app.state::<Updater>();
         let ok = up.check(&app);
@@ -234,6 +261,12 @@ fn swap(exe: &Path, b: &[u8], antivirus: Duration) -> Result<(), String> {
 fn cleanup() {
     let Ok(exe) = std::env::current_exe() else { return };
     let _ = std::fs::remove_file(sibling(&exe, "novo"));
+    for f in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
+        let n = f.file_name().to_string_lossy().to_string();
+        if n.starts_with("Tsuzuku-Instalador-") && n.ends_with(".exe") && exe.file_stem().is_some_and(|x| x.eq_ignore_ascii_case("Tsuzuku")) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
     for _ in 0..15 {
         match std::fs::remove_file(sibling(&exe, "antigo")) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => std::thread::sleep(Duration::from_secs(1)),
@@ -252,6 +285,17 @@ pub fn wait_arg() {
     }
 }
 
+/// O endereco antigo e o novo do repositorio respondem? O app 0.4.1 ainda pergunta no antigo.
+#[cfg(test)]
+pub fn nomes_do_repositorio() {
+    for r in [REPO, REPO_ANTIGO] {
+        let a = get(&format!("https://api.github.com/repos/{r}/contents/versao.json?ref=main"), "application/vnd.github.raw").map(|v| v["versao"].clone());
+        let b = get(&format!("https://raw.githubusercontent.com/{r}/main/versao.json"), "*/*").map(|v| v["versao"].clone());
+        let c = api::agent().get(&format!("https://github.com/{r}/releases/download/v0.4.1/TheGaming.exe")).call().map(|x| x.header("Content-Length").unwrap_or("").to_string()).map_err(|e| e.to_string());
+        println!("repositorio {r}: api {a:?} | direto {b:?} | download {c:?}");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,6 +311,7 @@ mod tests {
     #[test]
     fn so_do_repositorio() {
         assert!(allowed("https://github.com/KrulTepesk/the-gaming/releases/download/v1.0.0/TheGaming.exe"));
+        assert!(allowed("https://github.com/KrulTepesk/tsuzuku/releases/download/v1.0.0/Tsuzuku.exe"));
         assert!(!allowed("https://github.com/outro/the-gaming/releases/download/v1/TheGaming.exe"));
         assert!(!allowed("https://github.com/KrulTepesk/the-gaming/releases/download/../../../../x/y.exe"));
     }

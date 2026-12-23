@@ -1,4 +1,4 @@
-# Publica uma versão nova do The Gaming.
+# Publica uma versão nova do Tsuzuku.
 #
 # 1. Aumente a versão no src-tauri/Cargo.toml e escreva as novidades no topo do changelog.json.
 # 2. Aba Actions > "Publicar versão" > Run workflow > digite a versão (ex.: 0.3.0),
@@ -77,16 +77,18 @@ jobs:
           v = os.environ["V"]
           e = next(x for x in json.load(open("changelog.json", encoding="utf-8")) if x["versao"] == v)
           tipo = {"novo": "Novo", "melhoria": "Melhoria", "correcao": "Correção", "aviso": "Atenção"}
-          sha = hashlib.sha256(open("out/TheGaming.exe", "rb").read()).hexdigest()
+          sha = hashlib.sha256(open("out/Tsuzuku.exe", "rb").read()).hexdigest()
           linhas = [f"## {e['titulo']}", ""] + [f"- **{tipo.get(i['tipo'], i['tipo'])}:** {i['texto']}" for i in e["itens"]]
-          linhas += ["", "Baixe o **TheGaming-Instalador.exe** para instalar. Quem já usa a 0.2.0 ou mais nova atualiza pelo próprio app.", "", f"SHA-256 do TheGaming.exe: `{sha}`"]
+          linhas += ["", "Baixe o **Tsuzuku-Instalador.exe** para instalar. Quem já usa a 0.2.0 ou mais nova atualiza pelo próprio app.", "", f"SHA-256 do Tsuzuku.exe: `{sha}`"]
           open("notas.md", "w", encoding="utf-8").write("\n".join(linhas) + "\n")
-          url = f"https://github.com/KrulTepesk/the-gaming/releases/download/v{v}/TheGaming.exe"
-          json.dump({"versao": v, "titulo": e["titulo"], "itens": e["itens"], "windows": {"url": url, "sha256": sha}},
+          # o nome antigo do repositorio fica aqui: ate a 0.4.1 o app so aceita baixar dele (o GitHub redireciona)
+          base = f"https://github.com/KrulTepesk/the-gaming/releases/download/v{v}/"
+          inst = hashlib.sha256(open("out/Tsuzuku-Instalador.exe", "rb").read()).hexdigest()
+          json.dump({"versao": v, "titulo": e["titulo"], "itens": e["itens"], "windows": {"url": base + "Tsuzuku.exe", "sha256": sha}, "instalador": {"url": base + "Tsuzuku-Instalador.exe", "sha256": inst}},
                     open("versao.json", "w", encoding="utf-8"), ensure_ascii=False, indent=2)
           PY
       - name: Release
-        run: gh release create "v$V" out/TheGaming-Instalador.exe out/TheGaming.exe --target "$GITHUB_SHA" --title "The Gaming $V" --notes-file notas.md --latest
+        run: gh release create "v$V" out/Tsuzuku-Instalador.exe out/Tsuzuku.exe --target "$GITHUB_SHA" --title "Tsuzuku $V" --notes-file notas.md --latest
       - name: Avisar os apps
         run: |
           git config user.name "github-actions[bot]"

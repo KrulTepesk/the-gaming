@@ -19,7 +19,7 @@ h1,h2{font-family:Dela,"Yu Gothic UI",sans-serif;font-weight:400;line-height:1.1
 h1{font-size:34px}h2{font-size:19px;margin:36px 0 14px}
 .mute{color:var(--mute)}.num{font-variant-numeric:tabular-nums}
 aside{background:var(--side);display:flex;flex-direction:column;padding:22px 14px 14px;min-height:0}
-.marca{font:400 21px/1 Dela;padding:2px 10px 24px;white-space:nowrap}
+.marca{font:400 21px/1 Dela;padding:0 6px 20px;white-space:nowrap;display:flex;align-items:center;gap:11px}.marca img{width:40px;height:40px}
 nav{display:grid;gap:2px}
 nav button{padding:9px 10px;border-radius:6px;font-weight:500;color:var(--mute);display:flex;justify-content:space-between}
 nav button:hover{color:var(--ink);background:var(--sup)}

@@ -1,5 +1,14 @@
 [
   {
+    "versao": "0.5.0",
+    "data": "2026-12-23",
+    "titulo": "Agora é Tsuzuku",
+    "itens": [
+      {"tipo": "aviso", "texto": "O app mudou de nome para Tsuzuku (つづく, o continua… do fim do episódio). Na primeira vez ele fecha e reabre sozinho para trocar os atalhos. Sua estante, músicas e ajustes continuam iguais."},
+      {"tipo": "novo", "texto": "Ícone novo, também na página do celular."}
+    ]
+  },
+  {
     "versao": "0.4.1",
     "data": "2026-12-23",
     "titulo": "Vídeo do YouTube fora das músicas e MyAnimeList na estante",

@@ -1,4 +1,4 @@
-# Cria um banco igual ao da 0.1.0, quando o app se chamava Toca.
+# Cria um banco igual ao da 0.1.0, com uma obra.
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.executescript("""CREATE TABLE items(

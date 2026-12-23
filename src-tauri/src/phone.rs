@@ -75,7 +75,7 @@ fn reply(code: u16, ty: &str, body: Vec<u8>) -> Resp {
     let h = |k: &str, v: &str| Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap();
     Response::from_data(body).with_status_code(code).with_header(h("Content-Type", ty)).with_header(h("Cache-Control", "no-store"))
         .with_header(h("X-Content-Type-Options", "nosniff"))
-        .with_header(h("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data: blob:; connect-src 'self'"))
+        .with_header(h("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data: blob:; connect-src 'self'"))
 }
 
 fn js(code: u16, v: Value) -> Resp {
@@ -89,6 +89,9 @@ fn answer(app: &AppHandle, a: &App, r: &mut tiny_http::Request) -> Resp {
     let url = r.url().split('?').next().unwrap_or("/").to_string();
     if url == "/" && *r.method() == Method::Get {
         return reply(200, "text/html; charset=utf-8", include_bytes!("../../ui/celular.html").to_vec());
+    }
+    if url == "/icone.png" && *r.method() == Method::Get {
+        return reply(200, "image/png", include_bytes!("../../ui/celular.png").to_vec());
     }
     let t = r.headers().iter().find(|h| h.field.equiv("X-Codigo")).map(|h| h.value.as_str().to_string()).unwrap_or_default();
     let certo = token(a, false);

@@ -25,7 +25,7 @@ async hoje(){
   const pend=tk.filter(t=>t.done*1000<+periodo(t.period,hora(),diaS()));
   const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
   if(!itens.length)return`<h1>${data}</h1><div class="vazio" style="margin-top:28px"><h2 style="margin:0">Sua estante está vazia</h2>
-    <p>Adicione o que você está vendo, lendo e jogando. O The Gaming guarda onde você parou e avisa quando sai coisa nova.</p>
+    <p>Adicione o que você está vendo, lendo e jogando. O Tsuzuku guarda onde você parou e avisa quando sai coisa nova.</p>
     <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="malu">Trazer minha lista do MyAnimeList</button></div></div>${semana(dias,ag)}`;
   return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
   ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
@@ -65,7 +65,7 @@ async musicas(){
   <section><h2>Artistas</h2><div class="lista">${t.artists.slice(0,10).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="artista" data-q="${esc(x.artist)}"`)}<div><b>${esc(x.artist)}</b><span class="mute">${dur(x.seconds)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>
   ${t.albums.length?`<h2>Álbuns</h2><div class="lista">${t.albums.slice(0,6).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="album" data-q="${esc(x.album)}" data-ar="${esc(x.artist)}"`)}<div><b>${esc(x.album)}</b><span class="mute">${esc(x.artist)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>`:''}</section></div>
   <h2>Últimas que tocaram</h2><div class="lista">${h.slice(0,30).map(x=>`<div class="li"><span></span>${mini(x,'musica',edT({...x,id:x.track}))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist)}${x.game?` · jogando ${esc(x.game)}`:''}</span></div><span class="mute num">${new Date(x.ts*1000).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><button class="x" data-a="ocultar" data-id="${x.track}">Não é música</button></div>`).join('')}</div>`
-  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O The Gaming vê o que toca no Windows (Spotify e outros players) e conta depois de 30 segundos. ${conf.navegador==='1'?'':'O que toca no navegador fica de fora, e você muda isso em Ajustes.'} Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
+  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O Tsuzuku vê o que toca no Windows (Spotify e outros players) e conta depois de 30 segundos. ${conf.navegador==='1'?'':'O que toca no navegador fica de fora, e você muda isso em Ajustes.'} Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
 },
 async rotina(){
   const [tk,mt]=await Promise.all([call('tasks'),call('metas')]),g={};for(const t of tk)(g[t.game||'Geral']??=[]).push(t);
@@ -194,12 +194,12 @@ async function cartao(){
     if(!im)T(q.title,X+14,Y+50,`400 24px ${D}`,ink,'left',w-28);
     x.fillStyle=cor;x.fillRect(X-8,Y+h-84,w+16,60);T(q.seconds?dur(q.seconds):`${n1(q.n)} ${read(q)?'caps.':'eps.'}`,X+10,Y+h-44,`700 28px ${Z}`,'#191b22','left',w-10);T(q.title,X,Y+h+36,`400 24px ${Z}`,ink,'left',w)}
   let Y=960;if(s.music.tracks.length){T('Mais ouvidas',70,Y,`400 36px ${D}`,ink);for(const[i,q]of s.music.tracks.slice(0,3).entries()){const y=Y+30+i*88;cap(q.cover?await carrega(q.cover):null,70,y,70,70);T(q.title,162,y+32,`700 30px ${Z}`,ink,'left',620);T(q.artist||'',162,y+64,`400 25px ${Z}`,mute,'left',620);T(n1(q.plays)+'×',1010,y+46,`700 30px ${Z}`,ink,'right')}}
-  T('The Gaming',1010,1310,`400 28px ${D}`,mute,'right');
+  T('Tsuzuku',1010,1310,`400 28px ${D}`,mute,'right');
   cartU=c.toDataURL('image/png');const e=$('#cart');if(e)e.innerHTML=`<img src="${cartU}" alt="Retrospectiva de ${ano}" style="display:block;max-height:56vh;margin:0 auto;border-radius:6px"><div class="linha" style="margin-top:16px;justify-content:center"><button class="bt p" data-a="cartsalva">Salvar em Downloads</button><button class="bt" data-a="cartcopia">Copiar</button></div>`;
 }
 /* ---------- MyAnimeList: enviar ---------- */
 function malon(){abre(`${cab('Ligar ao MyAnimeList')}<ol class="passos"><li>Abra <button class="lk" data-a="url" data-v="https://myanimelist.net/apiconfig">myanimelist.net/apiconfig</button>, entre na sua conta e clique em <b>Create ID</b>.</li>
-  <li>Em <b>App Type</b>, escolha <b>other</b>. Dê um nome, como The Gaming.</li><li>Em <b>App Redirect URL</b>, cole este endereço: <code>http://localhost:47813/mal</code> <button class="lk" data-a="copia" data-v="http://localhost:47813/mal">Copiar</button></li>
+  <li>Em <b>App Type</b>, escolha <b>other</b>. Dê um nome, como Tsuzuku.</li><li>Em <b>App Redirect URL</b>, cole este endereço: <code>http://localhost:47813/mal</code> <button class="lk" data-a="copia" data-v="http://localhost:47813/mal">Copiar</button></li>
   <li>Preencha o resto como quiser, envie, e copie o <b>Client ID</b> para cá.</li></ol><form id="fmcid" class="linha"><input name="c" required placeholder="Client ID" aria-label="Client ID" value="${esc(conf.mal_cid||'')}" style="flex:1"><button class="bt p">Autorizar no navegador</button></form><p id="malst" class="mute" style="margin-top:12px">Você entra na sua conta no próprio site do MyAnimeList. O app não vê a sua senha.</p>`)}
 async function ligaMal(f){const b=$('button',f);b.disabled=true;$('#malst').textContent='Esperando você autorizar na aba que abriu no navegador…';
   try{const n=await call('mal_ligar',{cid:f.c.value});conf.mal_nome=n;$('#dlg').close();render();aviso(`Ligado à conta ${n}.`)}catch(e){if($('#malst'))$('#malst').innerHTML=`<span class="erro">${esc(e)}</span>`;b.disabled=false}}
@@ -345,7 +345,7 @@ const A={
   iusa:b=>usaImg(b.dataset.u),ilimpa:()=>usaImg(null),
   async iexe(){const u=await call('proc_icon',{exe:im.o.exe});if(!u)return aviso('Abra o jogo primeiro, para eu achar o ícone dele.');await usaImg(u)},
   async atualizar(){up.erro='';try{await call('install_update')}catch(e){up.erro=String(e);faixaUp()}},
-  baixar:()=>call('open_url',{url:'https://github.com/KrulTepesk/the-gaming/releases/latest'}),
+  baixar:()=>call('open_url',{url:'https://github.com/KrulTepesk/tsuzuku/releases/latest'}),
   depois(){upFora=up.new.versao;faixaUp()},novas:()=>abre(cab('Novidades')+lista(up.new)+'<button class="bt p" data-a="atualizar2" style="margin-top:18px">Atualizar agora</button>'),
   atualizar2(){$('#dlg').close();return A.atualizar()},novidades,
   async procurar(b){b.disabled=true;b.textContent='Procurando…';upFora='';up=await call('check_update');faixaUp();await render();aviso(up.new?`Saiu a versão ${up.new.versao}.`:up.err||'Você já está na versão mais nova.')},ficha:b=>ficha(item(b.dataset.id)),manual:()=>ficha({kind:ad.kind,title:$('#bus input').value,status:'andamento',season:1,progress:0}),
@@ -378,8 +378,8 @@ const A={
   async teltroca(){mostraTel(await call('tel',{on:true,trocar:true}));aviso('Código trocado. Os celulares precisam ler de novo.')},
   sugsim:()=>call('sug_resp',{k:sg.k,sim:true}),sugnao:()=>call('sug_resp',{k:sg.k,sim:false}),
   ler:b=>call('ler',{id:+b.dataset.id}),
-  async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O The Gaming vai abrir junto com o Windows.')},
-  async exportar(){const p=await call('export',{name:`the-gaming-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
+  async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O Tsuzuku vai abrir junto com o Windows.')},
+  async exportar(){const p=await call('export',{name:`tsuzuku-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
   malexp:()=>call('open_url',{url:'https://myanimelist.net/panel.php?go=export'}),
   vermal(b){const i=item(b.dataset.id);return call('open_url',{url:`https://myanimelist.net/${read(i)?'manga':'anime'}/${i.mal_id}`})},
   sync:()=>call('sync_now'),async malu(b){

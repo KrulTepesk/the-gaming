@@ -12,7 +12,7 @@ function Foto($nome) {
 }
 function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$env:TG_DIR\dados.db',timeout=20);r=c.execute(sys.argv[1]).fetchall();c.commit();print(json.dumps(r))" $sql }
 
-$p = Start-Process ./TheGaming.exe -PassThru
+$p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'a janela abre e carrega' { Pronta } 120
 $p.CloseMainWindow() | Out-Null; Start-Sleep 4
 if ($p.HasExited) { throw 'Devia continuar na bandeja' }
@@ -24,7 +24,7 @@ $jogo = Start-Process notepad -PassThru
 $musica = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.github/musica.ps1' -PassThru -NoNewWindow
 Start-Sleep 75
 Remove-Item $aviso
-Start-Process ./TheGaming.exe -Wait   # abrir de novo pelo atalho
+Start-Process ./Tsuzuku.exe -Wait   # abrir de novo pelo atalho
 Espera 'a janela volta' { Pronta }
 Write-Host "tocando agora: $($r.tocando | ConvertTo-Json -Compress -Depth 3 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) })"
 Write-Host "ouvidas: $(Banco 'SELECT t.title,t.artist,l.seconds,t.cover FROM listens l JOIN tracks t ON t.id=l.track')"
