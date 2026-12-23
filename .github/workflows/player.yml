@@ -1,0 +1,32 @@
+# Guarda uma cópia fixa do mpv (o player de vídeo) numa Release própria.
+# O app baixa daqui na primeira vez que alguém abre um vídeo e confere o SHA-256 que está em src/player.rs.
+name: Preparar o player
+on:
+  workflow_dispatch:
+    inputs:
+      nome:
+        description: "Nome da release (ex.: player-1)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  player:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      N: ${{ inputs.nome }}
+    steps:
+      - run: |
+          set -e
+          sudo apt-get install -y -q p7zip-full >/dev/null
+          gh release view -R shinchiro/mpv-winbuild-cmake --json tagName,assets --jq '.tagName, (.assets[]|.name+" "+(.size|tostring))'
+          T=$(gh release view -R shinchiro/mpv-winbuild-cmake --json tagName --jq .tagName)
+          A=$(gh release view -R shinchiro/mpv-winbuild-cmake --json assets --jq '.assets[].name' | grep -E '^mpv-x86_64-[0-9]+-git-[0-9a-f]+\.7z$' | head -1)
+          gh release download "$T" -R shinchiro/mpv-winbuild-cmake -p "$A"
+          mkdir m p && 7z x -y -om "$A" >/dev/null && find m -type f | head -40
+          cp m/mpv.exe p/
+          curl -fsSL https://raw.githubusercontent.com/mpv-player/mpv/master/LICENSE.GPL -o p/LICENSE-mpv.txt
+          printf 'mpv (https://mpv.io), GPLv2+. Programa compilado por https://github.com/shinchiro/mpv-winbuild-cmake\r\nArquivo original: %s, release %s. Codigo-fonte: https://github.com/mpv-player/mpv e as receitas no repositorio acima.\r\n' "$A" "$T" > p/LEIA-ME.txt
+          (cd p && 7z a -tzip -mx=9 ../mpv-windows.zip . >/dev/null)
+          ls -l p mpv-windows.zip; echo "SHA256 $(sha256sum mpv-windows.zip) TAM $(stat -c %s mpv-windows.zip)"
+          gh release create "$N" mpv-windows.zip -R "$GITHUB_REPOSITORY" --latest=false --title "Player de vídeo (mpv)" --notes-file p/LEIA-ME.txt
