@@ -1,5 +1,15 @@
 [
   {
+    "versao": "0.4.1",
+    "data": "2026-12-23",
+    "titulo": "Vídeo do YouTube fora das músicas e MyAnimeList na estante",
+    "itens": [
+      {"tipo": "correcao", "texto": "O que toca no navegador não entra mais nas músicas, nem aparece no player. Os vídeos que já tinham entrado saíram da lista e da retrospectiva."},
+      {"tipo": "novo", "texto": "Se você ouve música pelo navegador, ligue Contar o que toca no navegador em Ajustes, e tudo volta."},
+      {"tipo": "novo", "texto": "Botão Trazer do MyAnimeList na Estante: escreva só o seu usuário e o catálogo aparece no app. Depois, o que você adicionar ou marcar lá entra aqui sozinho."}
+    ]
+  },
+  {
     "versao": "0.4.0",
     "data": "2026-12-22",
     "titulo": "Marca sozinho, leitor, celular, busca rápida e muito mais",

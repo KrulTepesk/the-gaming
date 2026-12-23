@@ -151,7 +151,7 @@ pub fn images(db: &Mutex<Connection>) -> bool {
         let _ = db.lock().unwrap().execute("UPDATE items SET cover=COALESCE(cover,?2), img_try=1 WHERE id=?1", params![i["id"].as_i64(), u]);
         sleep(Duration::from_millis(700));
     }
-    for t in q("SELECT id, title, artist FROM tracks WHERE cover IS NULL AND hidden=0 ORDER BY id DESC LIMIT 8") {
+    for t in q("SELECT id, title, artist FROM tracks WHERE cover IS NULL AND hidden=0 AND id IN (SELECT track FROM ouvidas) ORDER BY id DESC LIMIT 8") {
         let u = if s(&t, "artist").is_empty() { Ok(None) } else { best("musica", &s(&t, "title"), &s(&t, "artist")) };
         let Ok(u) = u else { break };
         let id = t["id"].as_i64().unwrap_or(0);
@@ -164,7 +164,7 @@ pub fn images(db: &Mutex<Connection>) -> bool {
         drop(c);
         sleep(Duration::from_millis(400));
     }
-    for a in q("SELECT DISTINCT t.artist FROM tracks t WHERE t.artist<>'' AND t.hidden=0 AND NOT EXISTS(SELECT 1 FROM covers WHERE key='artista|'||t.artist) LIMIT 8") {
+    for a in q("SELECT DISTINCT t.artist FROM tracks t WHERE t.artist<>'' AND t.hidden=0 AND t.id IN (SELECT track FROM ouvidas) AND NOT EXISTS(SELECT 1 FROM covers WHERE key='artista|'||t.artist) LIMIT 8") {
         let n = s(&a, "artist");
         let Ok(u) = best("artista", &n, "") else { break };
         mudou |= u.is_some();
@@ -208,6 +208,55 @@ pub fn toast_text(v: &[Value]) -> Option<(String, String)> {
     }
 }
 
+fn mal_chave(r: &api::MalRow) -> String {
+    format!("{}{}", if r.manga { "m" } else { "a" }, r.id)
+}
+
+/// Como a lista do MyAnimeList estava, para saber depois o que mudou nela.
+pub fn mal_foto(rows: &[api::MalRow]) -> String {
+    let m: serde_json::Map<String, Value> = rows.iter().map(|r| (mal_chave(r), json!([r.progress, r.status]))).collect();
+    Value::Object(m).to_string()
+}
+
+/// Traz so o que mudou na lista desde a ultima vez: obras novas e progresso que andou la.
+/// O que a pessoa tirou da estante nao volta, e nada aqui anda para tras.
+pub fn mal_novidades(db: &Mutex<Connection>) -> Result<(usize, usize), String> {
+    let (user, foto) = {
+        let c = db.lock().unwrap();
+        let _ = db::set_setting(&c, "mal_quando", &db::now().to_string());
+        (db::setting(&c, "mal_user").unwrap_or_default(), db::setting(&c, "mal_lista").and_then(|x| serde_json::from_str::<Value>(&x).ok()).unwrap_or(json!({})))
+    };
+    let rows = api::mal_user(&user)?;
+    let (novas, velhas): (Vec<_>, Vec<_>) = rows.iter().cloned().partition(|r| foto.get(mal_chave(r)).is_none());
+    let l = if novas.is_empty() { vec![] } else { api::mal_items(&novas)? };
+    let mut c = db.lock().unwrap();
+    let n = db::import_list(&mut c, &l)?;
+    let m = mal_andou(&c, &velhas, &foto);
+    db::set_setting(&c, "mal_lista", &mal_foto(&rows)).map_err(|e| e.to_string())?;
+    Ok((n, m))
+}
+
+fn mal_andou(c: &Connection, rows: &[api::MalRow], foto: &Value) -> usize {
+    let mut n = 0;
+    for r in rows {
+        let f = &foto[mal_chave(r).as_str()];
+        let (p, st) = (f[0].as_f64().unwrap_or(0.0), f[1].as_i64().unwrap_or(0));
+        if r.progress <= p && r.status == st {
+            continue;
+        }
+        let k = if r.manga { "kind IN ('manga','manhua','manhwa')" } else { "kind IN ('anime','filme')" };
+        let Some(i) = db::rows(c, &format!("SELECT id, season, progress, status FROM items WHERE mal_id=?1 AND {k}"), &[&r.id.to_string()]).ok().and_then(|v| v.into_iter().next()) else { continue };
+        let (tem, era) = (i["progress"].as_f64().unwrap_or(0.0), i["status"].as_str().unwrap_or(""));
+        let vai = tem.max(r.progress);
+        let novo = if r.status != st || r.progress > tem { api::mal_status(r.status) } else { era };
+        if vai == tem && novo == era {
+            continue;
+        }
+        n += db::bump(c, i["id"].as_i64().unwrap_or(0), i["season"].as_i64().unwrap_or(1), vai, vai - tem, novo).is_ok() as usize;
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,5 +280,21 @@ mod tests {
         assert_eq!(toast_text(&v).unwrap().1, "Episódio 5 saiu");
         let l: f64 = c.query_row("SELECT latest FROM items WHERE id=?1", [a], |r| r.get(0)).unwrap();
         assert_eq!(l, 5.0);
+    }
+    #[test]
+    fn lista_do_mal_anda() {
+        let c = Connection::open_in_memory().unwrap();
+        db::init(&c).unwrap();
+        for (k, id, p) in [("anime", "7", 3.0), ("manhua", "7", 100.0), ("anime", "8", 9.0)] {
+            db::save_item(&c, &json!({"kind":k,"title":format!("{k}{id}"),"mal_id":id,"progress":p,"status":"andamento","source":"mal","source_id":format!("{k}{id}")})).unwrap();
+        }
+        let r = |manga, id, progress, status| api::MalRow { manga, id, progress, status, ..Default::default() };
+        let foto: Value = serde_json::from_str(&mal_foto(&[r(false, 7, 3.0, 1), r(true, 7, 100.0, 1), r(false, 8, 5.0, 1), r(false, 9, 1.0, 1)])).unwrap();
+        // o anime 7 terminou la; o manhua nao mudou; o 8 andou la, mas aqui ja esta na frente; o 9 foi tirado da estante
+        let n = mal_andou(&c, &[r(false, 7, 12.0, 2), r(true, 7, 100.0, 1), r(false, 8, 6.0, 1), r(false, 9, 4.0, 1)], &foto);
+        assert_eq!(n, 1);
+        let v: Vec<(f64, String)> = db::rows(&c, "SELECT progress, status FROM items ORDER BY id", &[]).unwrap().iter().map(|x| (x["progress"].as_f64().unwrap(), x["status"].as_str().unwrap().into())).collect();
+        assert_eq!(v, [(12.0, "completo".into()), (100.0, "andamento".into()), (9.0, "andamento".into())]);
+        assert_eq!(c.query_row("SELECT SUM(amount) FROM events", [], |r| r.get::<_, f64>(0)).unwrap(), 9.0);
     }
 }

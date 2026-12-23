@@ -61,11 +61,19 @@ pub fn clean(mut s: Snap) -> Snap {
     s
 }
 
+/// Pedacos do nome que o Windows da para os navegadores.
+const NAVEGADORES: [&str; 11] = ["chrome", "chromium", "msedge", "firefox", "opera", "brave", "vivaldi", "thebrowsercompany", "zen.exe", "arc.exe", "youtube.com"];
+
 pub fn is_browser(app: &str) -> bool {
     let a = app.to_lowercase();
-    ["chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "308046b0af4a39cb", "arc", "zen"]
-        .iter()
-        .any(|b| a.contains(b))
+    // o Firefox e os derivados dele aparecem como 16 letras e numeros
+    NAVEGADORES.iter().any(|b| a.contains(b)) || (a.len() == 16 && a.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// A mesma regra de `is_browser`, para as consultas do banco.
+pub fn browser_sql(col: &str) -> String {
+    let v: Vec<String> = NAVEGADORES.iter().map(|b| format!("{col} LIKE '%{b}%'")).collect();
+    format!("({} OR {col} GLOB '{}')", v.join(" OR "), "[0-9A-Fa-f]".repeat(16))
 }
 
 /// Decide se o que esta tocando e musica (video longo de navegador nao e).
@@ -234,6 +242,21 @@ mod tests {
         assert!(counts(&Snap { dur: 7200.0, ..y.clone() }, "", true));
         assert!(!counts(&y, "x\nchrome", true));
         assert!(!counts(&Snap { title: "Episódio 3 - Assista na Crunchyroll".into(), ..y.clone() }, "", true));
+    }
+    #[test]
+    fn navegador_fora_da_lista() {
+        let c = mem();
+        let apps = [("Spotify.exe", false), ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", false), ("Microsoft.ZuneMusic_8wekyb3d8bbwe!App", false), ("SearchPlayer.exe", false),
+            ("Chrome", true), ("MSEdge", true), ("308046B0AF4A39CB", true), ("F0DC299D809B9700", true), ("OperaSoftware.OperaGXWebBrowser.1", true), ("Brave._crx_abc", true)];
+        for (i, (a, b)) in apps.iter().enumerate() {
+            assert_eq!(is_browser(a), *b, "{a}");
+            c.execute("INSERT INTO tracks(title,artist) VALUES(?1,'x')", [a]).unwrap();
+            c.execute("INSERT INTO listens(track,ts,seconds,app) VALUES(?1,5,40,?2)", params![i as i64 + 1, a]).unwrap();
+        }
+        let n = || db::top_music(&c, 0, 10, 50).unwrap()["sum"]["plays"].as_i64().unwrap();
+        assert_eq!(n(), 4, "video do navegador nao aparece");
+        db::set_setting(&c, "navegador", "1").unwrap();
+        assert_eq!(n(), 10, "nada foi apagado");
     }
     #[test]
     fn conta_jogo() {

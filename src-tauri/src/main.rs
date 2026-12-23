@@ -115,7 +115,25 @@ async fn import_anilist(app: AppHandle, s: State<'_, App>, user: String) -> R<Va
 
 #[tauri::command]
 async fn import_mal(app: AppHandle, s: State<'_, App>, user: String) -> R<Value> {
-    import_with(app, s.inner().clone(), move || api::mal_items(&api::mal_user(&user)?)).await
+    let a = s.inner().clone();
+    import_with(app, a.clone(), move || {
+        let rows = api::mal_user(&user)?;
+        let l = api::mal_items(&rows)?;
+        let c = a.db.lock().unwrap();
+        db::set_setting(&c, "mal_user", &api::mal_name(&user).unwrap_or_default()).map_err(e)?;
+        db::set_setting(&c, "mal_lista", &sync::mal_foto(&rows)).map_err(e)?;
+        db::set_setting(&c, "mal_quando", &db::now().to_string()).map_err(e)?;
+        Ok(l)
+    }).await
+}
+
+/// Confere agora se algo mudou na lista do MyAnimeList que a pessoa ja trouxe.
+#[tauri::command]
+async fn mal_agora(app: AppHandle, s: State<'_, App>) -> R<Value> {
+    let a = s.inner().clone();
+    let r = bg(move || sync::mal_novidades(&a.db)).await?;
+    spawn_sync(app, s.inner().clone());
+    Ok(json!({"novos": r.0, "mudou": r.1}))
 }
 
 /// Lista do arquivo exportado do MyAnimeList, ja lida pela tela.
@@ -205,6 +223,14 @@ fn spawn_sync(app: AppHandle, a: App) {
     }
     std::thread::spawn(move || {
         let _ = app.emit("sync", json!({"on": true}));
+        // a lista do MyAnimeList, no maximo a cada 3 horas
+        let ver = {
+            let c = a.db.lock().unwrap();
+            db::setting(&c, "mal_user").is_some_and(|u| !u.is_empty()) && db::setting(&c, "mal_quando").and_then(|x| x.parse::<i64>().ok()).unwrap_or(0) < db::now() - 10_800
+        };
+        if ver {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sync::mal_novidades(&a.db)));
+        }
         let errs = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sync::run(&a.db, None))).unwrap_or_default();
         if let Some(d) = sys::steam_dir() {
             extras::steam_hours(&a.db.lock().unwrap(), &d);
@@ -239,7 +265,7 @@ fn top(s: State<App>, from: i64, to: i64) -> R<Value> {
 #[tauri::command]
 fn history(s: State<App>) -> R<Vec<Value>> {
     db::rows(&s.db.lock().unwrap(), "SELECT l.id, l.ts, l.seconds, l.app, t.id AS track, t.title, t.artist, t.hidden, c.data AS cover, g.title AS game
-        FROM listens l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover LEFT JOIN items g ON g.id=l.game
+        FROM ouvidas l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover LEFT JOIN items g ON g.id=l.game
         WHERE t.hidden=0 ORDER BY l.ts DESC LIMIT 100", &[]).map_err(e)
 }
 
@@ -255,7 +281,7 @@ fn hidden_tracks(s: State<App>) -> R<Vec<Value>> {
 
 #[tauri::command]
 fn players(s: State<App>) -> R<Vec<Value>> {
-    db::rows(&s.db.lock().unwrap(), "SELECT app, COUNT(*) AS n FROM listens WHERE COALESCE(app,'')<>'' GROUP BY app ORDER BY n DESC", &[]).map_err(e)
+    db::rows(&s.db.lock().unwrap(), "SELECT app, COUNT(*) AS n FROM ouvidas WHERE COALESCE(app,'')<>'' GROUP BY app ORDER BY n DESC", &[]).map_err(e)
 }
 
 #[tauri::command]
@@ -285,7 +311,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -397,7 +423,7 @@ fn conquistas(s: State<App>) -> R<Value> {
         "ep": n("SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE i.kind IN ('anime','serie','filme')"),
         "cap": n("SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE i.kind IN ('manga','manhua','manhwa')"),
         "jogo": n("SELECT SUM(seconds)/3600.0 FROM sessions"),
-        "musicas": n("SELECT COUNT(*) FROM listens l JOIN tracks t ON t.id=l.track WHERE t.hidden=0"),
+        "musicas": n("SELECT COUNT(*) FROM ouvidas l JOIN tracks t ON t.id=l.track WHERE t.hidden=0"),
         "fim": n("SELECT COUNT(*) FROM items WHERE status='completo' AND kind<>'jogo'"),
         "notas": n("SELECT COUNT(*) FROM items WHERE score IS NOT NULL"),
         "dias": db::rows(&c, "SELECT DISTINCT d FROM (SELECT date(ts,'unixepoch','localtime') AS d FROM events UNION SELECT date(ts,'unixepoch','localtime') FROM sessions) ORDER BY d", &[]).map_err(e)?.iter().map(|x| x["d"].clone()).collect::<Vec<_>>(),
@@ -676,8 +702,10 @@ fn watch(app: AppHandle, a: App) {
             }
         }
 
+        // video do navegador nao e musica, a menos que a pessoa ligue isso em Ajustes
+        let nav = db::setting(&a.db.lock().unwrap(), "navegador").as_deref() == Some("1");
         let mut out = Value::Null;
-        if let Some(s) = &snap {
+        if let Some(s) = snap.as_ref().filter(|s| nav || !tracker::is_browser(&s.app)) {
             let key = format!("{}|{}", s.artist, if s.album.is_empty() { &s.title } else { &s.album });
             let full = format!("{}|{}", s.title, key);
             if full != cover_for {
@@ -776,7 +804,7 @@ fn main() {
             }
         }).build())
         .invoke_handler(tauri::generate_handler![
-            items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
+            items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])

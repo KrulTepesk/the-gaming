@@ -81,6 +81,13 @@ pub fn init(c: &Connection) -> Result<()> {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
         }
     }
+    // o que conta como musica: o navegador so entra se a pessoa ligar em Ajustes
+    c.execute_batch(&format!(
+        "DROP VIEW IF EXISTS temp.ouvidas;
+         CREATE TEMP VIEW ouvidas AS SELECT * FROM main.listens
+         WHERE COALESCE((SELECT v FROM main.settings WHERE k='navegador'),'0')='1' OR app IS NULL OR NOT {};",
+        crate::tracker::browser_sql("app")
+    ))?;
     Ok(())
 }
 
@@ -309,7 +316,7 @@ pub fn metas_due(c: &Connection) -> Vec<(String, String)> {
 
 pub fn top_music(c: &Connection, from: i64, to: i64, limit: i64) -> Result<Value> {
     let p: &[&dyn rusqlite::ToSql] = &[&from, &to, &limit];
-    let w = "FROM listens l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover
+    let w = "FROM ouvidas l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover
              WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2";
     Ok(json!({
         "tracks": rows(c, &format!("SELECT t.id, t.title, t.artist, t.album, c.data AS cover, COUNT(*) AS plays, SUM(l.seconds) AS seconds {w} GROUP BY t.id ORDER BY plays DESC, seconds DESC LIMIT ?3"), p)?,
@@ -333,12 +340,12 @@ pub fn stats(c: &Connection, from: i64, to: i64) -> Result<Value> {
                    CASE WHEN i.kind IN ('manga','manhua','manhwa') THEN e.amount ELSE 0 END AS cap, 0 AS jogo, 0 AS musica
               FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND e.ts<?2
             UNION ALL SELECT strftime('%Y-%m', ts,'unixepoch','localtime'),0,0,seconds,0 FROM sessions WHERE ts>=?1 AND ts<?2
-            UNION ALL SELECT strftime('%Y-%m', l.ts,'unixepoch','localtime'),0,0,0,l.seconds FROM listens l JOIN tracks t ON t.id=l.track WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2
+            UNION ALL SELECT strftime('%Y-%m', l.ts,'unixepoch','localtime'),0,0,0,l.seconds FROM ouvidas l JOIN tracks t ON t.id=l.track WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2
             ) GROUP BY m ORDER BY m", p)?,
         "days": rows(c, "SELECT COUNT(*) AS n FROM (
             SELECT date(ts,'unixepoch','localtime') AS d FROM events WHERE ts>=?1 AND ts<?2
             UNION SELECT date(ts,'unixepoch','localtime') FROM sessions WHERE ts>=?1 AND ts<?2)", p)?[0]["n"],
-        "game_music": rows(c, "SELECT i.title AS game, t.artist, COUNT(*) AS plays FROM listens l JOIN tracks t ON t.id=l.track JOIN items i ON i.id=l.game
+        "game_music": rows(c, "SELECT i.title AS game, t.artist, COUNT(*) AS plays FROM ouvidas l JOIN tracks t ON t.id=l.track JOIN items i ON i.id=l.game
             WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2 AND t.artist<>'' GROUP BY i.id, t.artist ORDER BY plays DESC LIMIT 12", p)?,
         "music": top_music(c, from, to, 5)?,
     }))

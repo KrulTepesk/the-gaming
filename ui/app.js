@@ -26,7 +26,7 @@ async hoje(){
   const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
   if(!itens.length)return`<h1>${data}</h1><div class="vazio" style="margin-top:28px"><h2 style="margin:0">Sua estante está vazia</h2>
     <p>Adicione o que você está vendo, lendo e jogando. O The Gaming guarda onde você parou e avisa quando sai coisa nova.</p>
-    <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="ir-anilist">Trazer do MyAnimeList ou AniList</button></div></div>${semana(dias,ag)}`;
+    <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="malu">Trazer minha lista do MyAnimeList</button></div></div>${semana(dias,ag)}`;
   return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
   ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
   ${gr.length?`<p style="margin-top:${pend.length?4:10}px"><button class="lk" data-a="pag" data-v="descobrir">${esc(gr[0].title)} de graça na Epic Games, até ${quando(gr[0].fim)}</button></p>`:''}
@@ -39,8 +39,8 @@ async hoje(){
 async estante(){
   const cont=k=>itens.filter(i=>!k||i.kind===k).length;
   const ks=Object.fromEntries([['','Tudo'],...Object.entries(KINDS).filter(([k])=>cont(k))]);
-  return`<div class="topo"><h1>Estante</h1><button class="bt p" data-a="add">Adicionar</button></div>
-  <div class="filtros">${chips(ks,f.kind,'f-kind')}<select id="f-st" aria-label="Situação"><option value="">Todas as situações</option>${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${f.st===k?'selected':''}>${t}</option>`).join('')}</select>
+  return`<div class="topo"><h1>Estante</h1><div class="linha"><button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button><button class="bt p" data-a="add">Adicionar</button></div></div>
+  <div class="filtros">${chips(ks,f.kind,'f-kind')}<select id="f-st" aria-label="Situação"><option value="">Todas as situações (${n1(cont(f.kind))})</option>${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${f.st===k?'selected':''}>${t} (${n1(itens.filter(i=>i.status===k&&(!f.kind||i.kind===f.kind)).length)})</option>`).join('')}</select>
   <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',novos:'Mais novidades',nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select>
   <input id="f-q" type="search" placeholder="Procurar na estante" aria-label="Procurar na estante" value="${esc(f.q)}"></div><div id="grade">${grade()}</div>`;
 },
@@ -65,7 +65,7 @@ async musicas(){
   <section><h2>Artistas</h2><div class="lista">${t.artists.slice(0,10).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="artista" data-q="${esc(x.artist)}"`)}<div><b>${esc(x.artist)}</b><span class="mute">${dur(x.seconds)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>
   ${t.albums.length?`<h2>Álbuns</h2><div class="lista">${t.albums.slice(0,6).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,'musica',`data-t="album" data-q="${esc(x.album)}" data-ar="${esc(x.artist)}"`)}<div><b>${esc(x.album)}</b><span class="mute">${esc(x.artist)}</span></div><span class="num mute">${n1(x.plays)}×</span></div>`).join('')}</div>`:''}</section></div>
   <h2>Últimas que tocaram</h2><div class="lista">${h.slice(0,30).map(x=>`<div class="li"><span></span>${mini(x,'musica',edT({...x,id:x.track}))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist)}${x.game?` · jogando ${esc(x.game)}`:''}</span></div><span class="mute num">${new Date(x.ts*1000).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><button class="x" data-a="ocultar" data-id="${x.track}">Não é música</button></div>`).join('')}</div>`
-  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O The Gaming vê o que toca no Windows (Spotify, YouTube e outros) e conta depois de 30 segundos. Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
+  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O The Gaming vê o que toca no Windows (Spotify e outros players) e conta depois de 30 segundos. ${conf.navegador==='1'?'':'O que toca no navegador fica de fora, e você muda isso em Ajustes.'} Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
 },
 async rotina(){
   const [tk,mt]=await Promise.all([call('tasks'),call('metas')]),g={};for(const t of tk)(g[t.game||'Geral']??=[]).push(t);
@@ -111,10 +111,10 @@ async ajustes(){
   <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Busca rápida','Abre por cima de qualquer programa, com um atalho do teclado.',`<select id="atalho" style="width:auto">${ATALHOS.map(k=>`<option value="${k}" ${(conf.atalho??'Ctrl+Alt+G')===k?'selected':''}>${k||'Desligada'}</option>`).join('')}</select>`)}${op('Avisar de jogos de graça e promoções','Epic Games, e o que está na sua fila na Steam.',ck('ofertas',conf.ofertas!=='0'))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
   <h2>No celular</h2><div class="op"><div><b>Estante no celular</b><p>Abre no navegador do celular, no mesmo Wi-Fi, com este PC ligado. Se o Windows perguntar, permita em redes privadas.</p></div><input type="checkbox" id="tel" aria-label="Estante no celular" ${conf.tel==='1'?'checked':''}></div><div id="telqr"></div>
   <h2>Rotina</h2>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}
-  <h2>Música</h2>${op('Contar vídeos longos do navegador','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1'))}
+  <h2>Música</h2>${op('Contar o que toca no navegador','Desligado, vídeos do YouTube e de outros sites não entram nas músicas.',ck('navegador',conf.navegador==='1'))}${conf.navegador==='1'?op('Contar vídeos longos também','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1')):''}
   ${apps.map(a=>op(esc(appNome(a)),'Contar o que toca neste programa.',`<input type="checkbox" data-app="${esc(a)}" aria-label="Contar ${esc(appNome(a))}" ${ig.includes(a)?'':'checked'}>`)).join('')}
   ${hd.length?op('Marcadas como “não é música”',hd.slice(0,8).map(x=>esc(x.title)).join(', ')+(hd.length>8?'…':''),'<button class="bt" data-a="desocultar">Voltar a contar todas</button>'):''}
-  <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do MyAnimeList</b><p>A lista precisa estar pública. O que já está na estante não muda.</p></div><form class="linha" data-l="mal"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" style="width:150px"><button class="bt">Trazer</button></form></div>
+  <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do MyAnimeList</b><p>${conf.mal_user?`Usuário ${esc(conf.mal_user)}. O que mudar lá entra aqui sozinho. <button class="lk" data-a="malpara">Parar de acompanhar</button>`:'A lista precisa estar pública. Depois, o que você adicionar lá entra aqui sozinho.'}</p></div><form class="linha" data-l="mal"><input name="u" required value="${esc(conf.mal_user||'')}" placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" style="width:150px"><button class="bt">Trazer</button></form></div>
   <div class="op"><div><b>Lista do MyAnimeList por arquivo</b><p>Para lista privada: <button class="lk" data-a="malexp">exporte no site</button> (anime e mangá, um de cada vez) e escolha o arquivo aqui.</p></div><label class="bt" style="cursor:pointer" id="fmalb">Escolher arquivo<input type="file" id="fmal" accept=".xml,.gz" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
   <div class="op"><div><b>Mandar meu progresso para o MyAnimeList</b><p>${conf.mal_nome?`Ligado à conta ${esc(conf.mal_nome)}. O que você marca aqui aparece lá em até um minuto.`:'O que você marcar aqui muda lá também. Precisa de um cadastro rápido no site.'}</p></div>${conf.mal_nome?'<button class="bt" data-a="maloff">Desligar</button>':'<button class="bt" data-a="malon">Ligar</button>'}</div>
   <div class="op"><div><b>Trazer minha lista do AniList</b><p>Também precisa estar pública.</p></div><form class="linha" data-l="anilist"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
@@ -284,7 +284,10 @@ async function reduz(file,larg=480){
 
 function mostraTel(q){const e=$('#telqr');if(e)e.innerHTML=q?`<div class="qr"><div class="qrc">${q.svg}</div><div><p>Aponte a câmera do celular para o código. Depois, no menu do navegador, use <b>Adicionar à tela inicial</b>.</p><p class="mute" style="margin-top:8px">${esc(q.url)}</p><p style="margin-top:8px"><button class="lk" data-a="teltroca">Trocar o código</button> <span class="mute">e desligar os celulares que já entraram</span></p></div></div>`:''}
 /* ---------- listas de fora ---------- */
-async function trouxe(p){const r=await p;await loadItens();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
+function malu(){abre(`${cab('Trazer do MyAnimeList')}<p>Escreva o seu nome de usuário. Seus animes, mangás e manhuas entram na estante com capa, episódio e nota. Não precisa de senha.</p>
+  <form class="linha" data-l="mal" style="margin-top:16px"><input name="u" required autofocus placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" autocomplete="off" spellcheck="false" style="flex:1"><button class="bt p">Trazer</button></form>
+  <p class="mute" style="margin-top:14px">A lista precisa estar pública. Lista grande pode levar um minuto. <button class="lk" data-a="ir-anilist">A minha é privada, ou uso o AniList</button></p>`)}
+async function trouxe(p){const r=await p;conf=await call('settings');await loadItens();if($('#dlg').open){$('#dlg').close();Object.assign(f,{st:'',kind:'',q:''});if(pag!=='estante')await vai('estante')}await render();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
 /* arquivo exportado do MyAnimeList (.xml ou .xml.gz) */
 async function leMal(file){
   const b=new Uint8Array(await file.arrayBuffer()),gz=b[0]===31&&b[1]===139;
@@ -379,7 +382,12 @@ const A={
   async exportar(){const p=await call('export',{name:`the-gaming-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
   malexp:()=>call('open_url',{url:'https://myanimelist.net/panel.php?go=export'}),
   vermal(b){const i=item(b.dataset.id);return call('open_url',{url:`https://myanimelist.net/${read(i)?'manga':'anime'}/${i.mal_id}`})},
-  sync:()=>call('sync_now'),'ir-anilist':async()=>{await vai('ajustes');$('#anil').scrollIntoView({block:'center'});$('#anil input').focus()},
+  sync:()=>call('sync_now'),async malu(b){
+    if(!conf.mal_user)return malu();b.disabled=true;b.textContent='Conferindo…';
+    try{const r=await call('mal_agora');await loadItens();const t=[r.novos?pl(r.novos,'obra nova','obras novas'):'',r.mudou?pl(r.mudou,'obra atualizada','obras atualizadas'):''].filter(Boolean).join(' e ');aviso(t?`MyAnimeList: ${t}.`:'Nada mudou no MyAnimeList desde a última vez.')}finally{await render()}
+  },
+  async malpara(){await call('set_setting',{k:'mal_user',v:''});conf.mal_user='';render();aviso('O app parou de acompanhar a lista. As obras continuam na estante.')},
+  'ir-anilist':async()=>{if($('#dlg').open)$('#dlg').close();await vai('ajustes');$('#anil').scrollIntoView({block:'center'});$('#anil input').focus()},
   async mid(b){if(!await call('media_cmd',{player:tocando.app,cmd:b.dataset.v}))aviso('O player não aceitou esse comando.')},
 };
 const marca=b=>$$('button',b.parentNode).forEach(x=>x.setAttribute('aria-pressed',x===b));
@@ -399,7 +407,7 @@ document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   if(t.id==='f-st'||t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
   else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
   else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
-  else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema()}
+  else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema();if(t.dataset.c==='navegador')await render()}
   else if(t.dataset.s){await call('set_setting',{k:t.dataset.s,v:t.value});conf[t.dataset.s]=t.value;if(t.dataset.s==='fundomodo'){await poeFundo();tema()}}
   else if(t.dataset.app!==undefined){const s=new Set((conf.ignored||'').split('\n').filter(Boolean));t.checked?s.delete(t.dataset.app):s.add(t.dataset.app);conf.ignored=[...s].join('\n');await call('set_setting',{k:'ignored',v:conf.ignored})}
   else if(t.id==='atalho'){try{await call('atalho',{k:t.value});conf.atalho=t.value}catch(x){t.value=conf.atalho??'Ctrl+Alt+G';throw x}}

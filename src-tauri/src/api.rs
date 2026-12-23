@@ -289,7 +289,7 @@ pub struct MalRow {
 }
 
 /// O nome de usuario, mesmo se a pessoa colar o endereco do perfil.
-fn mal_name(s: &str) -> Option<String> {
+pub fn mal_name(s: &str) -> Option<String> {
     let s = s.trim().split(['?', '#']).next()?.trim_end_matches('/');
     let n = s.rsplit('/').next()?;
     (!n.is_empty() && n.len() <= 30 && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')).then(|| n.to_string())
@@ -338,6 +338,10 @@ fn mal_row(e: &Value, k: &str) -> MalRow {
     }
 }
 
+pub fn mal_status(s: i64) -> &'static str {
+    match s { 1 => "andamento", 2 => "completo", 3 => "pausado", 4 => "largado", _ => "quero" }
+}
+
 fn mal_date(s: &str) -> Option<i64> {
     let p: Vec<i64> = s.split('-').filter_map(|x| x.parse().ok()).collect();
     match p[..] {
@@ -382,7 +386,7 @@ pub fn mal_items(rows: &[MalRow]) -> Result<Vec<Value>, String> {
                         "source": "mal", "source_id": format!("{}{}", if manga { "m" } else { "a" }, r.id), "mal_id": r.id.to_string(),
                     }),
                 };
-                m["status"] = json!(match r.status { 1 => "andamento", 2 => "completo", 3 => "pausado", 4 => "largado", _ => "quero" });
+                m["status"] = json!(mal_status(r.status));
                 m["progress"] = json!(r.progress);
                 m["finished"] = json!(mal_date(&r.fim));
                 if r.score > 0.0 {
