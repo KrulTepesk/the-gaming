@@ -1,22 +1,22 @@
 {
-  "versao": "0.4.1",
-  "titulo": "Vídeo do YouTube fora das músicas e MyAnimeList na estante",
+  "versao": "0.5.0",
+  "titulo": "Agora é Tsuzuku",
   "itens": [
     {
-      "tipo": "correcao",
-      "texto": "O que toca no navegador não entra mais nas músicas, nem aparece no player. Os vídeos que já tinham entrado saíram da lista e da retrospectiva."
+      "tipo": "aviso",
+      "texto": "O app mudou de nome para Tsuzuku (つづく, o continua… do fim do episódio). Na primeira vez ele fecha e reabre sozinho para trocar os atalhos. Sua estante, músicas e ajustes continuam iguais."
     },
     {
       "tipo": "novo",
-      "texto": "Se você ouve música pelo navegador, ligue Contar o que toca no navegador em Ajustes, e tudo volta."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Botão Trazer do MyAnimeList na Estante: escreva só o seu usuário e o catálogo aparece no app. Depois, o que você adicionar ou marcar lá entra aqui sozinho."
+      "texto": "Ícone novo, também na página do celular."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.4.1/TheGaming.exe",
-    "sha256": "cb88547cf4d011e542f2f5132055ca762dc6093905566f2b2b0002da708979a6"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.5.0/Tsuzuku.exe",
+    "sha256": "c390c5ee7f69d9c07d662f420bd6b4245dfa1f58ab6b8806dae1e16c83bd418e"
+  },
+  "instalador": {
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.5.0/Tsuzuku-Instalador.exe",
+    "sha256": "9da1087b8fe11e3a1205314d9749934f0b7b001a4e1b28da2628b115370c652f"
   }
 }
