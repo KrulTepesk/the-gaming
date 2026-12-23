@@ -1,26 +1,54 @@
 {
-  "versao": "0.6.3",
-  "titulo": "Miniaturas dos clipes na hora",
+  "versao": "0.7.0",
+  "titulo": "Cortar clipes, pasta única e status no Discord",
   "itens": [
     {
-      "tipo": "melhoria",
-      "texto": "As miniaturas dos clipes ficam guardadas: cada uma é feita uma vez só e depois aparece na hora, mesmo fechando o app."
+      "tipo": "novo",
+      "texto": "Cortar: no player, marque o começo e o fim da jogada. O vídeo sai no tamanho que cabe no Discord e já fica copiado, é só dar Ctrl+V."
     },
     {
-      "tipo": "melhoria",
-      "texto": "O app adianta as miniaturas em segundo plano, com prioridade baixa. Com um jogo aberto, ele espera, a não ser que você abra a aba Clipes."
+      "tipo": "novo",
+      "texto": "Jogos da Área de Trabalho: em Jogos, escolha os atalhos e abra tudo pelo app. Também dá para escolher o atalho na ficha do jogo."
     },
     {
-      "tipo": "melhoria",
-      "texto": "As que estão na sua tela são feitas primeiro."
+      "tipo": "novo",
+      "texto": "Juntar num vídeo: escolha vários clipes e faça uma montagem."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Clipes com estrela, nome e busca. Em Liberar espaço, você separa os antigos e manda para a Lixeira."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Ao fechar um jogo, um aviso mostra quanto tempo você jogou e abre os clipes novos."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Pasta dos baixados: mostre onde você baixa animes, séries, filmes e mangás, e o app liga cada arquivo à ficha certa."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Chegou um episódio ou capítulo na pasta: o app avisa, e ele aparece em Hoje, pronto para abrir."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Mostrar no Discord o que você está vendo ou lendo, com a capa. Ligue em Ajustes."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "As miniaturas dos clipes ainda demoravam muito para ser criadas, uns 20 segundos cada. Agora levam menos de 1."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "Salvar a ficha de um jogo da Epic Games ou da Battle.net estragava o link dele. Os que já tinham estragado foram consertados."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.3/Tsuzuku.exe",
-    "sha256": "3c3bacda2a65e43ee8e9925e9c4617dedff86dddd3fcfee44633b76acef95d37"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.7.0/Tsuzuku.exe",
+    "sha256": "1acdfbc396a4338ca3ae1d0211bfc4d8d018c6ec053c89bc245013a226759f87"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.3/Tsuzuku-Instalador.exe",
-    "sha256": "1dd329c2ae32ce46af19bc4f5454684dec3921a38f5c7347886dcd4cad74c837"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.7.0/Tsuzuku-Instalador.exe",
+    "sha256": "cc45b20dfce566096367d95ba0043d80a243f088200ddadaa2a9031294e32959"
   }
 }
