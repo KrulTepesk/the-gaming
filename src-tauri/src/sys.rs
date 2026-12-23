@@ -206,21 +206,25 @@ mod imp {
     }
 
     /// Miniatura do video, a mesma do Explorador de Arquivos, e a duracao em segundos.
-    pub fn video_thumb(path: &str) -> (Option<Vec<u8>>, f64) {
-        use windows::Win32::UI::Shell::{IShellItem2, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
+    pub fn video_thumb(path: &str) -> Option<Vec<u8>> {
+        use windows::Win32::UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
         init();
-        let p = HSTRING::from(path);
         unsafe {
-            let png = (|| {
-                let f: IShellItemImageFactory = SHCreateItemFromParsingName(&p, None).ok()?;
-                let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 480, cy: 480 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
-                let r = bitmap_png(bmp);
-                let _ = DeleteObject(bmp.into());
-                r
-            })();
+            let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+            let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 480, cy: 480 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+            let r = bitmap_png(bmp);
+            let _ = DeleteObject(bmp.into());
+            r
+        }
+    }
+
+    /// Duracao do video, em segundos, pelas propriedades do Windows.
+    pub fn video_dur(path: &str) -> f64 {
+        use windows::Win32::UI::Shell::IShellItem2;
+        init();
+        unsafe {
             let key = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x64440490_4c8b_11d1_8b70_080036b11a03), pid: 3 };
-            let dur = SHCreateItemFromParsingName::<_, _, IShellItem2>(&p, None).and_then(|i| i.GetUInt64(&key)).unwrap_or(0) as f64 / 1e7;
-            (png, dur)
+            SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(path), None).and_then(|i| i.GetUInt64(&key)).unwrap_or(0) as f64 / 1e7
         }
     }
 
@@ -456,7 +460,8 @@ mod imp {
     use super::*;
     pub fn old_install() -> Option<std::path::PathBuf> { None }
     pub fn tie(_: &std::process::Child) {}
-    pub fn video_thumb(_: &str) -> (Option<Vec<u8>>, f64) { (None, 0.0) }
+    pub fn video_thumb(_: &str) -> Option<Vec<u8>> { None }
+    pub fn video_dur(_: &str) -> f64 { 0.0 }
     pub fn nvidia_dir() -> Option<String> { std::env::var("TG_NVIDIA").ok() }
     pub fn reveal(_: &str) -> bool { true }
     pub fn copy_file(_: &str) -> bool { true }

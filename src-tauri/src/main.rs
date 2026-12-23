@@ -217,6 +217,7 @@ fn mapa(c: &Connection, k: &str) -> serde_json::Map<String, Value> {
 
 #[tauri::command]
 async fn clipes(app: AppHandle, s: State<'_, App>) -> R<Value> {
+    local::ADIANTA.store(true, Ordering::SeqCst);
     let a = s.inner().clone();
     bg(move || {
         let v = videos_dir(&app);
@@ -942,6 +943,20 @@ fn show(app: &AppHandle) {
         .build();
 }
 
+/// Miniaturas dos clipes prontas antes de abrir a aba: ao abrir o app, a cada 2 min e quando a aba abre.
+fn adianta_minis(app: AppHandle, a: App) {
+    let (mut ultima, mut ruins) = (None::<Instant>, Default::default());
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if local::ADIANTA.load(Ordering::SeqCst) || (ultima.is_none_or(|t| t.elapsed().as_secs() >= 120) && !local::JOGANDO.load(Ordering::SeqCst)) {
+            let v = videos_dir(&app);
+            let f = local::fontes(&a.db.lock().unwrap(), v.clone());
+            local::adianta(&a.dir, &local::clipes(&f, v), player::mpv(&a), &mut ruins);
+            ultima = Some(Instant::now());
+        }
+    }
+}
+
 /// Musica a cada 2 s, jogos a cada 10 s, avisos a cada 1 min, internet a cada 30 min.
 fn watch(app: AppHandle, a: App) {
     sys::init();
@@ -969,6 +984,7 @@ fn watch(app: AppHandle, a: App) {
             let p: Vec<String> = sys::procs().iter().map(|x| x.to_lowercase()).collect();
             let c = a.db.lock().unwrap();
             let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
+            local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
             if g != game {
                 game = g;
                 let sem: Option<String> = g.and_then(|id| c.query_row("SELECT exe FROM items WHERE id=?1 AND icon IS NULL", [id], |r| r.get(0)).ok());
@@ -1189,6 +1205,8 @@ fn main() {
             if !std::env::args().any(|x| x == "--bandeja") {
                 show(&h);
             }
+            let (h2, a2) = (h.clone(), a.clone());
+            std::thread::spawn(move || adianta_minis(h2, a2));
             std::thread::spawn(move || watch(h, a));
             Ok(())
         })

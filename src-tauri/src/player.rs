@@ -90,6 +90,12 @@ pub fn sem_janela(_c: &mut Command) {
     std::os::windows::process::CommandExt::creation_flags(_c, 0x0800_0000);
 }
 
+/// Sem janela e com prioridade baixa, para nao atrapalhar o jogo.
+pub fn discreto(_c: &mut Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(_c, 0x0800_0000 | 0x0000_4000);
+}
+
 pub fn mpv(a: &App) -> Option<PathBuf> {
     if !cfg!(windows) {
         return Some("mpv".into());

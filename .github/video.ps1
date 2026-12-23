@@ -77,4 +77,10 @@ if ((Cores) -lt 5) {
   Get-ChildItem "$t\m" | Out-Host; Get-Content "$t\m.log" -Tail 40 | Out-Host; throw 'As miniaturas dos clipes nao apareceram'
 }
 Write-Host 'ok: clipes com miniatura'
+if (@(Get-ChildItem "$env:TG_DIR\minis\*.jpg").Count -lt 2) { throw 'As miniaturas nao ficaram guardadas' }; Write-Host 'ok: miniaturas guardadas'
+# so informa: quanto demora num clipe de 1 minuto em 1080p60
+ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1920x1080:r=60:d=10' -vf noise=alls=12:allf=t -c:v libx264 -preset ultrafast -b:v 11M -g 300 -pix_fmt yuv420p "$t\dez.mp4"
+ffmpeg -v error -y -stream_loop 5 -i "$t\dez.mp4" -c copy "$t\um.mp4"
+$env:TG_MEDE = "$t\um.mp4"; $env:TG_MPV = "$env:TG_DIR\player\mpv.exe"
+Push-Location src-tauri; cargo test --locked --release -- --ignored mede --nocapture 2>&1 | Select-String 'mpv ' | Out-Host; Pop-Location; $global:LASTEXITCODE = 0
 $p | Stop-Process -Force; Start-Sleep 1

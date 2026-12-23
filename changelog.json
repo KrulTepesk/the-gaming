@@ -1,5 +1,15 @@
 [
   {
+    "versao": "0.6.3",
+    "data": "2026-12-23",
+    "titulo": "Miniaturas dos clipes na hora",
+    "itens": [
+      {"tipo": "melhoria", "texto": "As miniaturas dos clipes ficam guardadas: cada uma é feita uma vez só e depois aparece na hora, mesmo fechando o app."},
+      {"tipo": "melhoria", "texto": "O app adianta as miniaturas em segundo plano, com prioridade baixa. Com um jogo aberto, ele espera, a não ser que você abra a aba Clipes."},
+      {"tipo": "melhoria", "texto": "As que estão na sua tela são feitas primeiro."}
+    ]
+  },
+  {
     "versao": "0.6.2",
     "data": "2026-12-23",
     "titulo": "Avisos com o nome certo",

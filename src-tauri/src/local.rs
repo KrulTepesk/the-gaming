@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
 
 pub const VIDEO: [&str; 15] = ["mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv", "flv", "ts", "m2ts", "mpg", "mpeg", "ogv", "rmvb", "3gp"];
@@ -272,40 +273,96 @@ pub fn por_jogo(c: &Connection, l: &mut [Value], alias: &serde_json::Map<String,
     }
 }
 
-/// Miniatura (data URL) e duracao. Tenta o Windows; se ele nao souber abrir o formato, usa o mpv.
-pub fn miniatura(dir: &Path, path: &str, mpv: Option<PathBuf>) -> Value {
+/// Nome da miniatura guardada. Se o video mudar de tamanho ou de data, o nome muda e ela e refeita.
+fn mini_chave(path: &str, m: &std::fs::Metadata) -> String {
     use sha2::{Digest, Sha256};
-    let p = Path::new(path);
-    let Some(m) = std::fs::metadata(p).ok().filter(|m| m.is_file() && is_video(p)) else { return Value::Null };
-    let (png, dur) = sys::video_thumb(path);
-    if let Some(b) = png {
-        return json!({"img": format!("data:image/png;base64,{}", sys::b64(&b)), "dur": dur});
-    }
-    let k: String = Sha256::digest(format!("{path}|{}", m.len())).iter().take(12).map(|x| format!("{x:02x}")).collect();
-    let arq = dir.join("minis").join(format!("{k}.jpg"));
-    if !arq.exists() {
-        let Some(mpv) = mpv else { return json!({"img": null, "dur": dur}) };
-        let t = dir.join("minis").join(&k);
-        let _ = std::fs::create_dir_all(&t);
-        let mut cmd = std::process::Command::new(mpv);
-        cmd.args(["--no-config", "--load-scripts=no", "--ytdl=no", "--ao=null", "--no-sub", "--frames=1", "--start=10%", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display())).arg("--").arg(path);
-        crate::player::sem_janela(&mut cmd);
-        if let Ok(mut f) = cmd.spawn() {
-            for _ in 0..250 {
-                if matches!(f.try_wait(), Ok(Some(_)) | Err(_)) {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    Sha256::digest(format!("{path}|{}|{t}", m.len())).iter().take(12).map(|x| format!("{x:02x}")).collect()
+}
+
+/// Um quadro do video, em JPG pequeno. Pega o quadro-chave mais perto: achar o ponto exato demora bem mais.
+fn mini_mpv(mpv: &Path, path: &str, t: &Path) -> Option<Vec<u8>> {
+    std::fs::create_dir_all(t).ok()?;
+    let mut cmd = std::process::Command::new(mpv);
+    cmd.args(["--no-config", "--load-scripts=no", "--ytdl=no", "--no-audio", "--no-sub", "--frames=1", "--start=10%", "--hr-seek=no", "--vd-lavc-threads=2", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display())).arg("--").arg(path);
+    crate::player::discreto(&mut cmd);
+    if let Ok(mut f) = cmd.spawn() {
+        for _ in 0..1000 {
+            if matches!(f.try_wait(), Ok(Some(_)) | Err(_)) {
+                break;
             }
-            let _ = f.kill();
-            let _ = f.wait();
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        if let Some(f) = std::fs::read_dir(&t).ok().and_then(|mut l| l.next()).and_then(|x| x.ok()) {
-            let _ = std::fs::rename(f.path(), &arq);
-        }
-        let _ = std::fs::remove_dir_all(&t);
+        let _ = f.kill();
+        let _ = f.wait();
     }
-    json!({"img": std::fs::read(&arq).ok().map(|b| format!("data:image/jpeg;base64,{}", sys::b64(&b))), "dur": dur})
+    let b = std::fs::read_dir(t).ok().and_then(|mut l| l.next()).and_then(|x| x.ok()).and_then(|f| std::fs::read(f.path()).ok()).filter(|b| !b.is_empty());
+    let _ = std::fs::remove_dir_all(t);
+    b
+}
+
+/// Deixa a miniatura e a duracao guardadas no disco. Devolve onde ficaram.
+fn mini_faz(dir: &Path, path: &str, mpv: Option<&Path>) -> Option<PathBuf> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let p = Path::new(path);
+    let m = std::fs::metadata(p).ok().filter(|m| m.is_file() && is_video(p))?;
+    let d = dir.join("minis");
+    let k = mini_chave(path, &m);
+    let arq = d.join(format!("{k}.jpg"));
+    if arq.exists() {
+        return Some(arq);
+    }
+    let _ = std::fs::create_dir_all(&d);
+    let n = N.fetch_add(1, SeqCst);
+    let b = mpv.and_then(|x| mini_mpv(x, path, &d.join(format!("{k}-{n}")))).or_else(|| sys::video_thumb(path))?;
+    let _ = std::fs::write(d.join(format!("{k}.txt")), sys::video_dur(path).to_string());
+    // grava com outro nome e troca, para ninguem ler pela metade
+    let t = d.join(format!("{k}-{n}.tmp"));
+    std::fs::write(&t, b).ok()?;
+    std::fs::rename(&t, &arq).ok()?;
+    Some(arq)
+}
+
+/// Miniatura (data URL) e duracao.
+pub fn miniatura(dir: &Path, path: &str, mpv: Option<PathBuf>) -> Value {
+    let Some(arq) = mini_faz(dir, path, mpv.as_deref()) else { return if is_video(Path::new(path)) { json!({"img": null, "dur": sys::video_dur(path)}) } else { Value::Null } };
+    let dur = std::fs::read_to_string(arq.with_extension("txt")).ok().and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
+    let img = std::fs::read(&arq).ok().map(|b| format!("data:image/{};base64,{}", if b.starts_with(&[0x89]) { "png" } else { "jpeg" }, sys::b64(&b)));
+    json!({"img": img, "dur": dur})
+}
+
+/// Ha um jogo aberto: o adiantamento das miniaturas espera ele fechar.
+pub static JOGANDO: AtomicBool = AtomicBool::new(false);
+/// A aba Clipes foi aberta: adianta ja, com jogo ou sem.
+pub static ADIANTA: AtomicBool = AtomicBool::new(false);
+
+/// Deixa prontas as miniaturas que faltam, uma por vez e com prioridade baixa.
+pub fn adianta(dir: &Path, l: &[Value], mpv: Option<PathBuf>, ruins: &mut std::collections::HashSet<String>) {
+    let agora = std::time::SystemTime::now();
+    let velho = |m: &std::fs::Metadata, s: u64| m.modified().ok().and_then(|t| agora.duration_since(t).ok()).is_some_and(|d| d.as_secs() > s);
+    let mut usadas = std::collections::HashSet::new();
+    let aba = ADIANTA.swap(false, SeqCst);
+    for c in l {
+        let Some(p) = c["path"].as_str() else { continue };
+        let Ok(m) = std::fs::metadata(p) else { continue };
+        let k = mini_chave(p, &m);
+        usadas.insert(k.clone());
+        // o que acabou de mudar pode ainda estar sendo gravado
+        if ruins.contains(&k) || !velho(&m, 10) || (JOGANDO.load(SeqCst) && !aba) || dir.join("minis").join(format!("{k}.jpg")).exists() {
+            continue;
+        }
+        if mini_faz(dir, p, mpv.as_deref()).is_none() {
+            ruins.insert(k);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    // sobra de clipe apagado sai depois de um mes
+    for e in std::fs::read_dir(dir.join("minis")).into_iter().flatten().flatten() {
+        let n = nome(&e.path());
+        if !usadas.contains(n.split(['.', '-']).next().unwrap_or("")) && e.metadata().is_ok_and(|m| m.is_file() && velho(&m, 30 * 86400)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 /* ---------- capitulos de manga ---------- */
@@ -361,6 +418,26 @@ pub fn pagina(cap: &Cap, n: usize) -> Option<(Vec<u8>, &'static str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// So mede (roda no Windows, em video.ps1): o mpv contra a miniatura do proprio Windows.
+    #[test]
+    #[ignore]
+    fn mede_miniatura() {
+        let (v, m, d) = (std::env::var("TG_MEDE").unwrap(), std::env::var("TG_MPV").unwrap(), std::env::temp_dir().join("mede"));
+        for i in 0..3 {
+            // copia nova a cada vez, para o Windows nao usar a miniatura que ja guardou
+            let c = std::env::temp_dir().join(format!("mede{i}.mp4"));
+            std::fs::copy(&v, &c).unwrap();
+            let c = c.display().to_string();
+            let t = std::time::Instant::now();
+            let a = mini_mpv(Path::new(&m), &c, &d).map(|b| b.len());
+            let (ta, t) = (t.elapsed(), std::time::Instant::now());
+            let b = sys::video_thumb(&c).map(|b| b.len());
+            let (tb, t) = (t.elapsed(), std::time::Instant::now());
+            println!("mpv {ta:?} {a:?} | windows {tb:?} {b:?} | duracao {} {:?}", sys::video_dur(&c), t.elapsed());
+            let _ = std::fs::remove_file(&c);
+        }
+    }
+
     #[test]
     fn numeros() {
         for (a, p, t, n) in [
