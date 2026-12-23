@@ -1,34 +1,22 @@
 {
-  "versao": "0.6.0",
-  "titulo": "Player de vídeo, clipes e o que você tem baixado",
+  "versao": "0.6.1",
+  "titulo": "Clipes do Discord juntos por jogo",
   "itens": [
     {
-      "tipo": "novo",
-      "texto": "Aba Clipes: os clipes do NVIDIA App e do Discord, separados por jogo. Se você salva em outra pasta, escolha em Pastas."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Player de vídeo no app: troca legenda e dublagem, abre arquivos de legenda e de áudio, acerta atraso e tamanho, pula a abertura e volta de onde você parou. Na primeira vez ele baixa 44 MB."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Anime, série e filme baixados: escolha a pasta ou o arquivo na ficha e assista pelo app. O episódio é marcado sozinho no fim."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Mangá, manhua e manhwa baixados: abra pastas de imagens, .cbz e .zip no leitor do app."
+      "tipo": "correcao",
+      "texto": "Cada clipe do Discord virava um jogo separado, por causa do código no nome do arquivo. Agora ficam todos na sessão do jogo certo."
     },
     {
       "tipo": "melhoria",
-      "texto": "A Estante virou cinco abas: Animes, Séries, Filmes, Mangás e Jogos. Cada uma lembra o filtro que você deixou."
+      "texto": "A data do clipe é a de quando ele foi gravado, mesmo se você copiou o arquivo para outra pasta."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.0/Tsuzuku.exe",
-    "sha256": "821c15765f3d982d3cb1b3d214b6375a55fddef8ca5a95d543631fba173a9e2f"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.1/Tsuzuku.exe",
+    "sha256": "cc06c0a4f3b1e719ddbe692f65b6e7cfc6e5ff0e403cf089df4018996eda5e82"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.0/Tsuzuku-Instalador.exe",
-    "sha256": "aa1de0134eccaf3f3e17e6036837029ef4d0c19d750b9819c5e4c95eb52b1b8e"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.1/Tsuzuku-Instalador.exe",
+    "sha256": "53f30859ff7e9ccfc909578e6d80024c840b5ce02a24012a3d6ecd7c2161bf22"
   }
 }
