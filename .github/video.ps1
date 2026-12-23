@@ -66,7 +66,15 @@ Espera 'fechar a janela fecha o mpv' { -not (Get-Process mpv -ErrorAction Silent
 $h = [K]::Acha('Tsuzuku'); [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 700, 0) | Out-Null; Start-Sleep 1
 $o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
 [K]::Clica($o.X + 70, $o.Y + 321); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
-$f = Foto 'clipes'; $cores = @{}; for ($x = 240; $x -lt 960; $x += 6) { for ($y = 190; $y -lt 420; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }
-Write-Host "cores nas miniaturas: $($cores.Count)"; if ($cores.Count -lt 5) { throw 'As miniaturas dos clipes nao apareceram' }
+function Cores { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $cores = @{}
+  for ($x = 240; $x -lt 960; $x += 6) { for ($y = 190; $y -lt 420; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }; $cores.Count }
+$t0 = Get-Date; for ($i = 0; $i -lt 25 -and (Cores) -lt 5; $i++) { Start-Sleep 1 }; Write-Host "miniaturas: $(Cores) cores em $([int]((Get-Date) - $t0).TotalSeconds) s"
+Foto 'clipes' | Out-Null
+if ((Cores) -lt 5) {
+  Get-ChildItem "$env:TG_DIR\minis" -Recurse -ErrorAction SilentlyContinue | Out-Host
+  New-Item -ItemType Directory -Force "$t\m" | Out-Null; $v = (Get-ChildItem $lol)[0].FullName
+  Measure-Command { & "$env:TG_DIR\player\mpv.exe" --no-config --load-scripts=no --ytdl=no --ao=null --no-sub --frames=1 --start=10% --vo=image --vo-image-format=jpg --vf=scale=480:-2 "--vo-image-outdir=$t\m" "--log-file=$t\m.log" -- $v | Out-Host } | Out-Host
+  Get-ChildItem "$t\m" | Out-Host; Get-Content "$t\m.log" -Tail 40 | Out-Host; throw 'As miniaturas dos clipes nao apareceram'
+}
 Write-Host 'ok: clipes com miniatura'
 $p | Stop-Process -Force; Start-Sleep 1
