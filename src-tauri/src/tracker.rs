@@ -12,6 +12,8 @@ pub struct Snap {
     pub app: String,
     pub playing: bool,
     pub pos: f64,
+    /// `pos` mais o tempo que passou desde que o programa informou.
+    pub agora: f64,
     pub dur: f64,
 }
 

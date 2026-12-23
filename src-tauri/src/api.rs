@@ -424,6 +424,17 @@ pub fn anilist_sync(ids: &[i64], from: i64, to: i64) -> Result<(Vec<Value>, Vec<
     Ok((media, air))
 }
 
+/// Temporadas de uma serie: (numero, estreia, fim), em segundos.
+#[allow(clippy::type_complexity)]
+pub fn tvmaze_seasons(id: &str) -> Result<Vec<(i64, Option<i64>, Option<i64>)>, String> {
+    let u = base("TG_TVMAZE", "https://api.tvmaze.com");
+    let r = done("TVmaze", agent().get(&format!("{u}/shows/{id}/seasons")).call())?;
+    let d = |x: &Value| x.as_str().and_then(|d| iso(&format!("{d}T12:00:00Z")));
+    let mut v: Vec<_> = r.as_array().cloned().unwrap_or_default().iter().filter_map(|s| Some((s["number"].as_i64()?, d(&s["premiereDate"]), d(&s["endDate"])))).collect();
+    v.sort_by_key(|x| x.0);
+    Ok(v)
+}
+
 pub fn tvmaze_eps(id: &str) -> Result<Vec<Aired>, String> {
     let u = base("TG_TVMAZE", "https://api.tvmaze.com");
     let r = done("TVmaze", agent().get(&format!("{u}/shows/{id}/episodes")).call())?;

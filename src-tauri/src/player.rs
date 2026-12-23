@@ -36,6 +36,8 @@ pub struct Player {
     tempo: Mutex<(f64, f64, bool)>,
     busy: Mutex<()>,
     pausado: AtomicBool,
+    /// Episodio visto que ainda espera a nota. Se o player fechar antes, a pergunta vai para o app.
+    pub nota: Mutex<Option<Value>>,
 }
 
 /* ---------- canal com o mpv ---------- */
@@ -182,6 +184,9 @@ pub fn para(app: &AppHandle) {
         // direto no processo: se o mpv travou, o canal tambem travaria
         let _ = r.child.kill();
         let _ = r.child.wait();
+    }
+    if let Some(v) = s.nota.lock().unwrap().take() {
+        crate::pede_nota(app, v);
     }
     let _ = app.emit("changed", ());
 }
@@ -341,6 +346,13 @@ pub fn vendo(app: &AppHandle) -> Option<(i64, Option<f64>, f64, f64, bool)> {
     Some((f.item?, n, t.0, t.1, s.pausado.load(Ordering::Relaxed)))
 }
 
+/// O episodio aberto agora: (obra, arquivo, todos os arquivos da fila).
+pub fn atual(app: &AppHandle) -> Option<(i64, String, Vec<String>)> {
+    let f = app.state::<Player>().fila.lock().unwrap().clone();
+    let p = |v: &Value| v["path"].as_str().map(String::from);
+    Some((f.item?, p(f.videos.get(f.idx)?)?, f.videos.iter().filter_map(p).collect()))
+}
+
 /// O arquivo aberto agora (o Windows nao deixa apagar).
 pub fn tocando(app: &AppHandle) -> Option<String> {
     let s = app.state::<Player>();
@@ -369,6 +381,13 @@ fn visto(app: &AppHandle) {
     if let Some(m) = n.and_then(|n| local::terminou(&app.state::<App>(), id, v["temp"].as_i64(), n)) {
         let _ = app.emit("marquei", m.clone());
         let _ = app.emit("changed", ());
+    }
+    let a = app.state::<App>();
+    let c = a.db.lock().unwrap();
+    if let Some(x) = n.filter(|_| crate::quer_nota(&c)).and_then(|n| crate::db::falta_nota(&c, id, v["temp"].as_i64(), n)) {
+        drop(c);
+        *s.nota.lock().unwrap() = Some(x.clone());
+        let _ = app.emit_to("player", "pl_nota", x);
     }
 }
 

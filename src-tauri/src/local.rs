@@ -421,7 +421,7 @@ pub fn momentos(dir: &Path, path: &str, mpv: &Path) -> Vec<(f64, f64)> {
     if let Some(v) = std::fs::read(&arq).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
         return v;
     }
-    let Some(p) = crate::som::pcm(mpv, &dir.join("cortes"), path, Some(1200.0)) else { return vec![] };
+    let Some(p) = crate::som::pcm(mpv, &dir.join("cortes"), path, 0.0, Some(1200.0)) else { return vec![] };
     let v = crate::som::momentos(&p);
     let _ = std::fs::create_dir_all(dir.join("minis"));
     let _ = std::fs::write(&arq, json!(v).to_string());
@@ -478,9 +478,26 @@ pub struct Cap {
     pub pags: Vec<String>,
 }
 
-/// O capitulo aberto no leitor. A pagina pede as imagens pelo numero, nunca por um caminho.
+/// O capitulo aberto no leitor e o seguinte, ja adiantado, com a posicao de cada um na lista.
+/// A pagina pede as imagens pelo numero, nunca por um caminho.
 #[derive(Default)]
-pub struct Manga(pub Mutex<Option<Cap>>);
+pub struct Manga(pub Mutex<Vec<(usize, Cap)>>);
+
+impl Manga {
+    /// Garante o capitulo `idx` na memoria e solta os que ficaram longe. Devolve quantas paginas ele tem.
+    pub fn poe(&self, idx: usize, path: &str) -> R<usize> {
+        let mut g = self.0.lock().unwrap();
+        g.retain(|x| x.0.abs_diff(idx) <= 1);
+        if let Some(x) = g.iter().find(|x| x.0 == idx && x.1.path == Path::new(path)) {
+            return Ok(x.1.pags.len());
+        }
+        let c = abre_cap(Path::new(path))?;
+        let n = c.pags.len();
+        g.retain(|x| x.0 != idx);
+        g.push((idx, c));
+        Ok(n)
+    }
+}
 
 pub fn abre_cap(path: &Path) -> R<Cap> {
     let img = |n: &str| IMAGEM.contains(&ext(Path::new(n)).as_str()) && !n.starts_with("__MACOSX") && !n.contains("/._");

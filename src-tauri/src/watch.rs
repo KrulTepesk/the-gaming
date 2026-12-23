@@ -81,8 +81,14 @@ struct Cur {
     secs: f64,
     last: i64,
     alvo: Option<(i64, f64)>, // (temporada, numero) que vai propor
+    falta: f64,               // segundos para contar como visto
+    com_tempo: bool,          // ja soube a posicao: pausado nao conta
+    v: Value,                 // o que a pergunta mostra
     num: Option<f64>,
 }
+
+/// Segundos sem ver a pagina para contar como fechada (trocar de aba para olhar algo nao conta).
+const SAIU: i64 = 45;
 
 #[derive(Default)]
 pub struct Watcher {
@@ -93,8 +99,16 @@ pub const Q: &str = "SELECT id, kind, title, alt, season, progress, total, minut
 
 impl Watcher {
     /// Devolve a proposta quando a pessoa ja viu o bastante.
-    pub fn tick(&mut self, c: &Connection, now: i64, dt: f64, wins: &[String]) -> Option<Value> {
+    /// `tempo` = (posicao, duracao) do video do navegador, quando o Windows informa.
+    pub fn tick(&mut self, c: &Connection, now: i64, dt: f64, wins: &[String], tempo: Option<(f64, f64)>) -> Option<Value> {
         self.cur.retain(|_, v| now - v.last < 7200);
+        // saiu da pagina perto do fim: pulou o encerramento ou foi para o proximo
+        let saiu = self.cur.iter().find(|(_, e)| e.alvo.is_some() && now - e.last >= SAIU && e.secs >= e.falta * 0.65).map(|x| x.0.clone());
+        if let Some(k) = saiu {
+            if let Some(v) = self.propoe(c, &k, now) {
+                return Some(v);
+            }
+        }
         if !wins.iter().any(|w| re(1).is_match(w) || re(2).is_match(w) || re(0).is_match(w) || re(4).is_match(w)) {
             return None;
         }
@@ -113,7 +127,7 @@ impl Watcher {
                     Some(n) => Some((h.season.unwrap_or(s), n)),
                     None => db::next(i, 1.0).map(|x| (x.0, x.1)),
                 };
-                Cur { secs: 0.0, last: now, num: alvo.map(|x| x.1), alvo }
+                Cur { secs: 0.0, last: now, num: alvo.map(|x| x.1), alvo, falta: 1e9, com_tempo: false, v: json!({"id": h.id, "title": i["title"], "kind": i["kind"], "certo": h.num.is_some()}) }
             });
             e.secs += dt.clamp(0.0, 10.0);
             e.last = now;
@@ -123,21 +137,43 @@ impl Watcher {
             let mins = i["minutes"].as_f64().filter(|m| *m > 0.0);
             let falta = match i["kind"].as_str() {
                 Some("manga" | "manhua" | "manhwa") => 40.0,
-                Some("filme") => mins.unwrap_or(100.0) * 45.0,
-                _ => (mins.unwrap_or(24.0) * 30.0).clamp(240.0, 1500.0),
+                // sem saber a posicao do video, 9 de cada 10 minutos: a pergunta vem no encerramento
+                Some("filme") => mins.unwrap_or(100.0) * 54.0,
+                _ => (mins.unwrap_or(24.0) * 54.0).max(120.0),
             };
-            let falta = std::env::var("TG_TESTE_SEG").ok().and_then(|x| x.parse().ok()).unwrap_or(falta);
-            if !ja && e.secs < falta {
-                continue;
+            e.falta = std::env::var("TG_TESTE_SEG").ok().and_then(|x| x.parse().ok()).unwrap_or(falta);
+            let ler = matches!(i["kind"].as_str(), Some("manga" | "manhua" | "manhwa"));
+            // com a posicao, vale ela. Abaixo de 5 minutos e anuncio ou trailer
+            // e precisa ter mais ou menos o tamanho da obra: pode ser um video de outra aba
+            let bate = |d: f64| mins.is_none_or(|m| d > m * 33.0 && d < m * 120.0);
+            let fim = match tempo.filter(|t| t.1 >= 300.0 && !ler && bate(t.1)) {
+                Some((p, d)) => { e.com_tempo = true; p >= d * 0.94 || d > 900.0 && d - p < 100.0 }
+                None => !e.com_tempo && e.secs >= e.falta,
+            };
+            if ja {
+                e.alvo = None;
+                let _ = c.execute("INSERT OR IGNORE INTO vistos(item,key) VALUES(?1,?2)", params![h.id, h.key]);
+            } else if fim {
+                if let Some(v) = self.propoe(c, &(h.id, h.key), now) {
+                    return Some(v);
+                }
             }
-            e.alvo = None;
-            let novo = c.execute("INSERT OR IGNORE INTO vistos(item,key) VALUES(?1,?2)", params![h.id, h.key]).unwrap_or(0) > 0;
-            if ja || !novo {
-                continue;
-            }
-            return Some(json!({"id": h.id, "season": as_, "num": an, "title": i["title"], "kind": i["kind"], "certo": h.num.is_some(), "k": format!("{}-{now}", h.id)}));
         }
         None
+    }
+
+    fn propoe(&mut self, c: &Connection, k: &(i64, String), now: i64) -> Option<Value> {
+        let e = self.cur.get_mut(k)?;
+        let (s, n) = e.alvo.take()?;
+        let i = db::rows(c, "SELECT season, progress FROM items WHERE id=?1", &[&k.0]).ok()?.pop()?;
+        let ja = (i["season"].as_i64().unwrap_or(1), i["progress"].as_f64().unwrap_or(0.0)) >= (s, n);
+        let novo = c.execute("INSERT OR IGNORE INTO vistos(item,key) VALUES(?1,?2)", params![k.0, k.1]).unwrap_or(0) > 0;
+        if ja || !novo {
+            return None;
+        }
+        let mut v = e.v.clone();
+        (v["season"], v["num"], v["k"]) = (json!(s), json!(n), json!(format!("{}-{now}", k.0)));
+        Some(v)
     }
 }
 
@@ -190,13 +226,13 @@ mod tests {
         let mut go = |x: &mut Watcher, n: i64, w: &[String]| {
             for _ in 0..n / 4 {
                 t += 4;
-                if let Some(v) = x.tick(&c, t, 4.0, w) {
+                if let Some(v) = x.tick(&c, t, 4.0, w, None) {
                     return Some(v);
                 }
             }
             None
         };
-        assert!(go(&mut x, 700, &w("A")).is_none(), "cedo demais");
+        assert!(go(&mut x, 1280, &w("A")).is_none(), "cedo demais");
         let v = go(&mut x, 60, &w("A")).unwrap();
         assert_eq!((v["num"].as_f64(), v["certo"].as_bool()), (Some(4.0), Some(false)));
         assert!(go(&mut x, 2000, &w("A")).is_none(), "nao pergunta de novo");
@@ -204,6 +240,15 @@ mod tests {
         assert!(go(&mut x, 300, &w("B")).is_none());
         db::mark(&c, id, 1, 5.0).unwrap(); // marcou na mao enquanto via
         assert!(go(&mut x, 2000, &w("B")).is_none(), "ja marcado na mao");
-        assert_eq!(go(&mut x, 800, &w("C")).unwrap()["num"], json!(6.0));
+        assert_eq!(go(&mut x, 1300, &w("C")).unwrap()["num"], json!(6.0));
+        // pulou o encerramento: a pergunta vem quando a pagina some, e nao numa espiada em outra aba
+        db::mark(&c, id, 1, 6.0).unwrap();
+        assert!(go(&mut x, 1000, &w("D")).is_none() && go(&mut x, 40, &[]).is_none() && go(&mut x, 8, &w("D")).is_none());
+        assert_eq!(go(&mut x, 60, &[]).unwrap()["num"], json!(7.0));
+        db::mark(&c, id, 1, 7.0).unwrap();
+        assert!(go(&mut x, 200, &w("E")).is_none() && go(&mut x, 400, &[]).is_none(), "viu so o comeco");
+        // com a posicao do video, vale ela
+        assert!(x.tick(&c, t + 4, 4.0, &w("F"), Some((700.0, 1420.0))).is_none());
+        assert_eq!(x.tick(&c, t + 8, 4.0, &w("F"), Some((1330.0, 1420.0))).unwrap()["num"], json!(8.0));
     }
 }

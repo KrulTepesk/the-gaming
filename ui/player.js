@@ -49,7 +49,11 @@ function barra(){
   $('#ti').setAttribute('aria-valuetext',hm(t));$('#tempo').textContent=`${hm(t)} / ${hm(d)}`;
   const c=(P['chapter-list']||[]),i=c.findLastIndex(x=>x.time<=t+.1),a=c[i],f=c[i+1]?.time;
   const op=a&&/^(op\b|opening|abertura|intro)/i.test(a.title||''),ed=a&&/^(ed\b|ending|encerramento|credits|créditos)/i.test(a.title||'');
-  $('#pular').hidden=!((op||ed)&&f&&f-a.time<200&&f-t>4)||!$('#fim').hidden||!!painel;$('#pular').textContent=op?'Pular abertura':'Pular encerramento';$('#pular').onclick=()=>{mpv('seek',f+.05,'absolute+exact');acorda()};
+  const s=ab?.de!=null&&t>=ab.de-.3&&ab.ate-t>3?ab.ate:null,pc=(op||ed)&&f&&f-a.time<200&&f-t>4,ate=pc?f:s;
+  /* pulou sozinho uma vez: se a pessoa voltar para ver, fica */
+  if((op&&pc||s!=null)&&pref.pulaAb&&!pulouAb&&carregou&&!P.pause){pulouAb=true;mpv('seek',ate+.05,'absolute+exact');flash('Abertura pulada');return}
+  $('#pular').hidden=ate==null||!$('#fim').hidden||!!painel;$('#pular').textContent=pc&&!op?'Pular encerramento':'Pular abertura';$('#pular').onclick=()=>{mpv('seek',ate+.05,'absolute+exact');acorda()};
+  if(nt&&!ntAb&&(ed&&t-a.time>1||d&&d-t<20))mostraNota();
 }
 const V={
   pause(){$('#bplay').innerHTML=svg(P.pause?'play':'pause');acorda()},
@@ -60,12 +64,38 @@ const V={
   'eof-reached'(){if(P['eof-reached'])acabou();else $('#fim').hidden=true}
 };
 for(const k of['sid','aid','sub-delay','audio-delay','sub-scale','sub-pos','speed','panscan','af','sub-ass-override','video-params','hwdec-current'])V[k]=()=>{if(painel&&painel!=='ep'&&painel!=='co')abrePainel(painel)};
+/* ---------- abertura ---------- */
+let ab=null,pulouAb=false,abDe=null,abTxt='';
+async function buscaAb(){ab=null;abDe=null;abTxt='';pulouAb=false;if(!ehEp())return;const v=F.videos[F.idx],r=await call('pl_abertura').catch(()=>null);if(r&&r.path===F.videos[F.idx]?.path&&r.path===v.path){ab=r;barra();if(painel==='aj')abrePainel('aj')}}
+function aberH(){
+  if(!ehEp())return'';const t=ab?.de!=null,cap=(P['chapter-list']||[]).some(x=>/^(op\b|opening|abertura|intro)/i.test(x.title||''));
+  return`<h2>Abertura</h2>${cap?'<p class="tot">Este arquivo já diz onde a abertura fica.</p>':abDe!=null?`<p class="tot">Começa em ${hm(abDe)}. Vá até onde ela termina.</p><button class="b txt" data-ab="fim">Termina aqui</button><button class="b txt" data-ab="nao">Cancelar</button>`
+    :`<p class="tot">${abTxt||(t?`De ${hm(ab.de)} a ${hm(ab.ate)}.`:ab?.tem?'Não achei a abertura neste episódio.':'Marque uma vez, e o app acha a mesma música nos outros episódios.')}</p><button class="b txt" data-ab="ini">${ab?.tem?'Marcar de novo: começa aqui':'Começa aqui'}</button>${ab?.tem?'<button class="b txt" data-ab="tira">Esquecer as aberturas</button>':''}`}
+    ${cap||ab?.tem?op('data-ab="auto"',pref.pulaAb,'Pular sozinho'):''}`;
+}
+async function abAcao(k){
+  if(k==='auto'){pref.pulaAb=!pref.pulaAb;guarda();if(!pref.pulaAb)pulouAb=false}
+  else if(k==='ini'){abDe=P['time-pos']||0;abTxt=''}
+  else if(k==='nao')abDe=null;
+  else if(k==='tira'){await call('pl_abertura_tira');ab=null;abTxt='Esquecidas.'}
+  else{const de=abDe,ate=P['time-pos']||0;abTxt='Ouvindo o trecho…';abDe=null;abrePainel('aj');try{ab=await call('pl_abertura_marca',{de,ate});pulouAb=true;abTxt=F.videos.length>1?'Marcada. Procurando nos outros episódios…':'Marcada.'}catch(e){abTxt=String(e)}}
+  abrePainel('aj');
+}
+/* ---------- nota do episodio ---------- */
+let nt=null,ntAb=false,ntT;
+function mostraNota(ate){
+  if(!nt)return;ntAb=true;const e=$('#nota');clearTimeout(ntT);
+  e.innerHTML=`<p>${nt.kind==='filme'?'Que nota você dá para o filme?':`Que nota você dá para o episódio ${n1(nt.num)}?`}</p><div>${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-nt="${n}" aria-label="Nota ${n}">${n}</button>`).join('')}</div><button class="lk" data-nt="">Agora não</button>`;e.hidden=false;
+  if(ate)ntT=setTimeout(()=>{if(!e.matches(':hover'))escNota();else mostraNota(ate)},ate);
+}
+function escNota(){$('#nota').hidden=true;ntAb=false;nt=null}
+async function daNota(n){const v=nt;escNota();if(!v)return;if(!n)return call('nota_nao');await call('nota_da',{id:v.id,temp:v.temp,num:v.num,nota:+n});flash(`Nota ${n}`)}
 /* null = some; '' = so a rodinha */
 function espera(t,p='',erro=false){const e=$('#espera');e.hidden=t===null;if(t===null)return;e.classList.toggle('carrega',!t);$('#et').textContent=t;$('#ep').textContent=p;$('.roda').hidden=erro;$('#er').hidden=!erro;$('#eb').classList.remove('on')}
 let fimT;
 function acabou(){
-  acorda();const v=F.videos[F.idx+1];if(!v||F.kind==='clipe'||pref.seguir===false)return;
-  const e=$('#fim');$('b',e).textContent=nomeV(v);e.hidden=false;let n=8;clearInterval(fimT);const b=$('#fja');b.textContent=`Assistir agora (${n})`;
+  acorda();if(nt)mostraNota();const v=F.videos[F.idx+1];if(!v||F.kind==='clipe'||pref.seguir===false)return;
+  const e=$('#fim');$('b',e).textContent=nomeV(v);e.hidden=false;let n=nt?20:8;clearInterval(fimT);const b=$('#fja');b.textContent=`Assistir agora (${n})`;
   fimT=setInterval(()=>{if(e.hidden)return clearInterval(fimT);b.textContent=`Assistir agora (${--n})`;if(n<=0){clearInterval(fimT);vai(F.idx+1)}},1000);
 }
 async function vai(i){if(i<0||i>=F.videos.length)return;clearInterval(fimT);$('#fim').hidden=true;carregou=aplicou=false;espera('');await tenta(()=>call('pl_vai',{idx:i}))}
@@ -83,7 +113,7 @@ const PN={
     <h2>Ajustar</h2>${aj('Atraso',atr(P['audio-delay']),'audio-delay',.1)}${op('data-nivel',(P.af||[]).length,'Nivelar o volume','Aumenta as falas baixas e segura as explosões')}`},
   co:()=>corteH(),
   aj:()=>{const v=P['video-params']||{};return`<h2>Vídeo</h2>${aj('Velocidade',n1(P.speed||1)+'×','speed',.1)}${op('data-zoom',P.panscan>0,'Preencher a tela','Corta as bordas pretas')}${op('data-seguir',pref.seguir!==false,'Ir para o próximo sozinho')}
-    <button class="b txt" data-a="foto">Tirar foto da cena</button><h2>Teclado</h2><div class="tec"><b>Espaço</b>pausar<b>← →</b>5 segundos<b>J L</b>10 segundos<b>↑ ↓</b>volume<b>F</b>tela cheia<b>I</b>janelinha<b>C</b>legenda<b>A</b>áudio<b>Z X</b>atraso da legenda<b>, .</b>quadro a quadro<b>S</b>foto<b>O</b>pular 1:25${F.kind==='clipe'?'<b>T</b>cortar<b>G</b>próximo momento barulhento':''}</div>
+    <button class="b txt" data-a="foto">Tirar foto da cena</button>${aberH()}<h2>Teclado</h2><div class="tec"><b>Espaço</b>pausar<b>← →</b>5 segundos<b>J L</b>10 segundos<b>↑ ↓</b>volume<b>F</b>tela cheia<b>I</b>janelinha<b>C</b>legenda<b>A</b>áudio<b>Z X</b>atraso da legenda<b>, .</b>quadro a quadro<b>S</b>foto<b>O</b>pular 1:25${F.kind==='clipe'?'<b>T</b>cortar<b>G</b>próximo momento barulhento':''}</div>
     ${v.w?`<p style="padding:14px 11px 0;color:var(--mute)">${v.w}×${v.h}${P['hwdec-current']&&P['hwdec-current']!=='no'?' · pela placa de vídeo':''}</p>`:''}`}
 };
 function abrePainel(k){const e=$('#painel'),y=painel===k?e.scrollTop:0;if(painel==='co'&&k!=='co')fechaCorte();painel=k;e.hidden=!k;$$('[data-p]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.p===k));if(k){e.innerHTML=PN[k]();e.scrollTop=y;if(k==='co')abriuCorte();if(k==='ep'&&!y)$('[aria-pressed=true]',e)?.scrollIntoView({block:'center'})}acorda()}
@@ -197,6 +227,7 @@ document.addEventListener('click',e=>{
     else if('nivel'in D){const on=!(P.af||[]).length;pref.nivel=on;guarda();await mpv('set_property','af',on?'dynaudnorm=g=5:f=250:r=0.9:p=0.5':'')}
     else if('zoom'in D)await mpv('set_property','panscan',P.panscan>0?0:1);
     else if('seguir'in D){pref.seguir=pref.seguir===false;guarda();abrePainel('aj')}
+    else if(b.dataset.ab)await abAcao(b.dataset.ab);else if(b.dataset.nt!=null)await daNota(b.dataset.nt);
     else if(b.id==='fja')await vai(F.idx+1);else if(b.id==='fnao'){clearInterval(fimT);$('#fim').hidden=true}
     else if(b.id==='er')comeca();
   });
@@ -226,7 +257,7 @@ document.addEventListener('keydown',e=>{
 
 /* ---------- comeco ---------- */
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='cnome')co.nome=t.value;else if(t.id==='ctx'){co.fx.texto=t.value;$('#ctxo').hidden=!t.value.trim();mudou()}else if(t.id==='cxr'){co.fx.x=t.value/1000;mudou()}});
-async function lefila(){carregou=aplicou=false;if(!co.on)co=CO0();if(painel==='co'){fechaCorte();abrePainel('')}F=await call('pl_estado');$('#fim').hidden=true;topo();if(painel)abrePainel(painel)}
+async function lefila(){const n0=nt;carregou=aplicou=false;if(!co.on)co=CO0();if(painel==='co'){fechaCorte();abrePainel('')}F=await call('pl_estado');$('#fim').hidden=true;topo();if(painel)abrePainel(painel);if(n0){nt=n0;mostraNota(25000)}buscaAb()}
 async function comeca(){
   espera('Abrindo…');await lefila();
   try{pref=JSON.parse((await call('settings')).player||'{}')||{}}catch{pref={}}
@@ -243,6 +274,8 @@ async function comeca(){
     if(n==='end-file'){if(v==='error')espera('Não deu para abrir o vídeo','O arquivo pode estar incompleto ou corrompido.',true);return}
     if(n==='fechou'){carregou=false;espera('O player fechou','Clique para abrir de novo.',true);return}
     P[n]=v;V[n]?.()});
+  await L('pl_nota',e=>{nt=e.payload;ntAb=false;barra()});
+  await L('pl_ab',e=>{const{feitos,de,achou}=e.payload;abTxt=feitos<de?`Procurando nos outros episódios: ${feitos} de ${de}`:`Marcada. Achei em ${achou} de ${de} ${de===1?'outro episódio':'outros episódios'}.`;if(painel==='aj'&&abDe==null)abrePainel('aj')});
   await L('pl_fila',async()=>{await lefila();abreCorte()});
   await L('corte',e=>{if(!co.on)return;co.pct=e.payload.pct;co.txt=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${co.pct}%`;coBaixo()});
   await L('marquei',e=>{const m=e.payload;if(m.title===F.titulo){flash(m.kind==='filme'?'Marcado como visto':`Episódio ${n1(m.num)} marcado`);const x=F.videos[F.idx];if(x)x.visto=true}});

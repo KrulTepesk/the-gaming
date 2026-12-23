@@ -3,8 +3,8 @@ use rusqlite::{params, types::ValueRef, Connection, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const TABLES: [&str; 11] = [
-    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "metas", "settings", "clips",
+pub const TABLES: [&str; 14] = [
+    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "metas", "settings", "clips", "notas", "listas", "na_lista",
 ];
 
 pub fn now() -> i64 {
@@ -77,6 +77,11 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS clips(key TEXT PRIMARY KEY, nome TEXT, fav INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS achados(path TEXT PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, raiz TEXT NOT NULL, ts INTEGER NOT NULL, novo INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS achados_item ON achados(item);
+        CREATE TABLE IF NOT EXISTS notas(item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, temp INTEGER NOT NULL DEFAULT 1, num REAL NOT NULL, nota REAL NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY(item,temp,num));
+        CREATE TABLE IF NOT EXISTS listas(id INTEGER PRIMARY KEY, nome TEXT NOT NULL, ts INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS na_lista(lista INTEGER NOT NULL REFERENCES listas(id) ON DELETE CASCADE, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, ts INTEGER NOT NULL, PRIMARY KEY(lista,item));
+        CREATE TABLE IF NOT EXISTS aberturas(id INTEGER PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, path TEXT NOT NULL, marcas TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS abertura_em(path TEXT PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, quais TEXT NOT NULL, de REAL NOT NULL, ate REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
@@ -88,6 +93,10 @@ pub fn init(c: &Connection) -> Result<()> {
     }
     if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('metas') WHERE name='item'", [], |r| r.get::<_, bool>(0))? {
         c.execute("ALTER TABLE metas ADD COLUMN item INTEGER REFERENCES items(id) ON DELETE CASCADE", [])?;
+    }
+    // como estava antes de cada marca, para poder voltar
+    if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='antes'", [], |r| r.get::<_, bool>(0))? {
+        c.execute_batch("ALTER TABLE events ADD COLUMN antes TEXT; ALTER TABLE events ADD COLUMN depois TEXT")?;
     }
     // ate a 0.6.3, salvar a ficha punha https:// na frente do link da Epic e da Battle.net
     c.execute("UPDATE items SET link=substr(link,9) WHERE link LIKE 'https://com.epicgames.launcher://%' OR link LIKE 'https://battlenet://%'", [])?;
@@ -225,12 +234,75 @@ pub fn import_list(c: &mut Connection, list: &[Value]) -> std::result::Result<us
 
 /// Avanca/volta o progresso e registra no historico.
 pub fn bump(c: &Connection, id: i64, season: i64, progress: f64, amount: f64, status: &str) -> std::result::Result<(), String> {
+    let antes = estado(c, id);
     save_item(c, &json!({"id": id, "season": season, "progress": progress, "status": status}))?;
     if amount != 0.0 {
-        c.execute("INSERT INTO events(item,ts,amount) VALUES(?1,?2,?3)", params![id, now(), amount])
+        c.execute("INSERT INTO events(item,ts,amount,antes,depois) VALUES(?1,?2,?3,?4,?5)", params![id, now(), amount, antes, estado(c, id)])
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn estado(c: &Connection, id: i64) -> Option<String> {
+    rows(c, "SELECT season, progress, status FROM items WHERE id=?1", &[&id]).ok()?.first().map(|x| x.to_string())
+}
+
+/// As ultimas marcas, das mais novas para as mais antigas.
+pub fn historico(c: &Connection) -> Result<Vec<Value>> {
+    let mut l = rows(c, "SELECT e.id, e.item, e.ts, e.amount, e.antes, e.depois, i.title, i.kind, i.cover FROM events e JOIN items i ON i.id=e.item WHERE e.antes IS NOT NULL ORDER BY e.id DESC LIMIT 200", &[])?;
+    for x in &mut l {
+        for k in ["antes", "depois"] {
+            x[k] = x[k].as_str().and_then(|t| serde_json::from_str(t).ok()).unwrap_or(Value::Null);
+        }
+    }
+    Ok(l)
+}
+
+/// Volta a obra para como estava antes da marca `ev` (ou da ultima). As marcas dela feitas depois saem junto.
+pub fn desfaz(c: &mut Connection, item: i64, ev: Option<i64>) -> std::result::Result<Value, String> {
+    let t = c.transaction().map_err(|e| e.to_string())?;
+    let (id, antes): (i64, String) = t.query_row("SELECT id, antes FROM events WHERE item=?1 AND antes IS NOT NULL AND (?2 IS NULL OR id=?2) ORDER BY id DESC LIMIT 1", params![item, ev], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|_| "Essa marca não está mais no histórico.")?;
+    let mut v: Value = serde_json::from_str(&antes).map_err(|e| e.to_string())?;
+    v["id"] = json!(item);
+    save_item(&t, &v)?;
+    t.execute("DELETE FROM events WHERE item=?1 AND id>=?2", params![item, id]).map_err(|e| e.to_string())?;
+    t.commit().map_err(|e| e.to_string())?;
+    Ok(v)
+}
+
+/* ---------- notas dos episodios ---------- */
+
+/// `nota` nula tira. A nota de um filme e a propria nota da obra.
+pub fn da_nota(c: &Connection, item: i64, temp: i64, num: f64, nota: Option<f64>) -> std::result::Result<(), String> {
+    let e = |x: rusqlite::Error| x.to_string();
+    let k: String = c.query_row("SELECT kind FROM items WHERE id=?1", [item], |r| r.get(0)).map_err(|_| "Essa obra saiu da estante.")?;
+    if nota.is_some_and(|n| !(0.0..=10.0).contains(&n)) {
+        return Err("A nota vai de 0 a 10.".into());
+    }
+    if k == "filme" {
+        c.execute("UPDATE items SET score=?2 WHERE id=?1", params![item, nota]).map_err(e)?;
+        return Ok(());
+    }
+    // so serie separa por temporada: os outros sempre usam a 1
+    let temp = if k == "serie" { temp } else { 1 };
+    match nota {
+        Some(n) => c.execute("INSERT INTO notas(item,temp,num,nota,ts) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(item,temp,num) DO UPDATE SET nota=?4, ts=?5", params![item, temp, num, n, now()]),
+        None => c.execute("DELETE FROM notas WHERE item=?1 AND temp=?2 AND num=?3", params![item, temp, num]),
+    }.map(|_| ()).map_err(e)
+}
+
+/// Este episodio ainda nao tem nota? Devolve o que a pergunta precisa mostrar.
+pub fn falta_nota(c: &Connection, item: i64, temp: Option<i64>, num: f64) -> Option<Value> {
+    let i = rows(c, "SELECT kind, title, season, score FROM items WHERE id=?1", &[&item]).ok()?.pop()?;
+    let k = i["kind"].as_str()?.to_string();
+    let t = if k == "serie" { temp.or(i["season"].as_i64()).unwrap_or(1) } else { 1 };
+    let tem = match k.as_str() {
+        "filme" => !i["score"].is_null(),
+        "anime" | "serie" => c.query_row("SELECT 1 FROM notas WHERE item=?1 AND temp=?2 AND num=?3", params![item, t, num], |_| Ok(())).is_ok(),
+        _ => true,
+    };
+    (!tem).then(|| json!({"id": item, "kind": k, "title": i["title"], "temp": t, "num": num, "k": format!("n{item}-{t}-{num}")}))
 }
 
 /// Proximo passo de um item: (temporada, numero, quanto conta, situacao). `d` = 1 ou -1.
@@ -496,6 +568,31 @@ mod tests {
         assert!(metas_due(&c).is_empty(), "avisa uma vez por periodo");
         let (s, m) = (period_start(&c, "semana"), period_start(&c, "mes"));
         assert!(s <= now() && now() - s < 7 * 86400 && m <= now() && now() - m < 31 * 86400 + 3600);
+    }
+    #[test]
+    fn historico_e_notas() {
+        let mut c = mem();
+        let id = save_item(&c, &json!({"kind":"anime","title":"A","progress":2,"total":4,"status":"andamento"})).unwrap();
+        mark(&c, id, 1, 3.0).unwrap();
+        mark(&c, id, 1, 4.0).unwrap();
+        let h = historico(&c).unwrap();
+        assert_eq!((h.len(), h[0]["antes"]["progress"].as_f64(), h[0]["depois"]["status"].as_str()), (2, Some(3.0), Some("completo")));
+        // voltar para antes da primeira leva a segunda junto
+        assert_eq!(desfaz(&mut c, id, h[1]["id"].as_i64()).unwrap()["progress"], json!(2.0));
+        assert!(historico(&c).unwrap().is_empty() && desfaz(&mut c, id, None).is_err());
+        let r = &rows(&c, "SELECT status, finished, progress FROM items", &[]).unwrap()[0];
+        assert_eq!(r, &json!({"status":"andamento","finished":null,"progress":2.0}));
+        assert!(falta_nota(&c, id, Some(9), 3.0).unwrap()["temp"] == 1);
+        da_nota(&c, id, 9, 3.0, Some(8.0)).unwrap();
+        assert!(falta_nota(&c, id, None, 3.0).is_none() && da_nota(&c, id, 1, 3.0, Some(11.0)).is_err());
+        da_nota(&c, id, 1, 3.0, None).unwrap();
+        assert!(falta_nota(&c, id, None, 3.0).is_some());
+        let f = save_item(&c, &json!({"kind":"filme","title":"F"})).unwrap();
+        assert!(falta_nota(&c, f, None, 1.0).is_some());
+        da_nota(&c, f, 1, 1.0, Some(7.0)).unwrap();
+        assert!(falta_nota(&c, f, None, 1.0).is_none());
+        let g = save_item(&c, &json!({"kind":"manga","title":"M"})).unwrap();
+        assert!(falta_nota(&c, g, None, 1.0).is_none(), "so para o que se assiste");
     }
     #[test]
     fn lista_importada() {

@@ -67,7 +67,11 @@ mod imp {
             .and_then(|t| Ok((t.Position()?.Duration as f64 / 1e7, t.EndTime()?.Duration as f64 / 1e7)))
             .unwrap_or((0.0, 0.0));
         let g = |r: windows::core::Result<HSTRING>| r.map(|x| x.to_string()).unwrap_or_default();
+        // o programa so informa a posicao quando algo muda: o resto e o tempo que passou desde entao
+        let idade = s.GetTimelineProperties().and_then(|t| t.LastUpdatedTime()).map(|t| crate::db::now() as f64 + 11_644_473_600.0 - t.UniversalTime as f64 / 1e7).unwrap_or(0.0);
+        let agora = if playing(&s) && (0.0..=14_400.0).contains(&idade) { pos + idade } else { pos };
         Some(Snap {
+            agora,
             title: g(p.Title()),
             artist: g(p.Artist()),
             album: g(p.AlbumTitle()),
@@ -492,8 +496,20 @@ mod imp {
 
     /// `clique` = o que abre ao clicar no aviso; `botao` = (texto, o que faz).
     pub fn toast_botao(title: &str, body: &str, clique: &str, botao: Option<(&str, &str)>) {
+        let nao = if botao.is_some_and(|b| b.0 == "Marcar") { "Não" } else { "Agora não" };
+        toast_botoes(title, body, clique, &botao.map(|(t, a)| (t.to_string(), a.to_string())).into_iter().collect::<Vec<_>>(), Some(nao).filter(|_| botao.is_some()))
+    }
+
+    /// O Windows aceita ate 5 botoes, contando o de dispensar.
+    pub fn toast_botoes(title: &str, body: &str, clique: &str, botoes: &[(String, String)], nao: Option<&str>) {
         let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-        let bt = botao.map(|(t, a)| format!("<actions><action content=\"{}\" activationType=\"protocol\" arguments=\"the-gaming:{}\"/><action content=\"{}\" activationType=\"system\" arguments=\"dismiss\"/></actions>", x(t), x(a), if t == "Marcar" { "Não" } else { "Agora não" })).unwrap_or_default();
+        let mut bt: String = botoes.iter().map(|(t, a)| format!("<action content=\"{}\" activationType=\"protocol\" arguments=\"the-gaming:{}\"/>", x(t), x(a))).collect();
+        if let Some(n) = nao {
+            bt += &format!("<action content=\"{}\" activationType=\"system\" arguments=\"dismiss\"/>", x(n));
+        }
+        if !bt.is_empty() {
+            bt = format!("<actions>{bt}</actions>");
+        }
         let f = || -> windows::core::Result<()> {
             let d = XmlDocument::new()?;
             d.LoadXml(&HSTRING::from(format!(
@@ -540,7 +556,7 @@ mod imp {
     pub fn now_playing() -> Option<Snap> {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("TG_FAKE").ok()?).ok()?).ok()?;
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-        Some(Snap { title: s("title"), artist: s("artist"), album: s("album"), app: s("app"), playing: v["playing"] == true, pos: 0.0, dur: v["dur"].as_f64().unwrap_or(0.0) })
+        Some(Snap { title: s("title"), artist: s("artist"), album: s("album"), app: s("app"), playing: v["playing"] == true, agora: v["pos"].as_f64().unwrap_or(0.0), pos: 0.0, dur: v["dur"].as_f64().unwrap_or(0.0) })
     }
     pub fn cover() -> Option<String> { None }
     pub fn media_cmd(_: &str, _: &str) -> bool { false }
@@ -565,6 +581,7 @@ mod imp {
     pub fn toast(t: &str, b: &str) { println!("aviso: {t} | {b}") }
     pub fn toast_with(t: &str, b: &str, a: &str) { println!("aviso: {t} | {b} | {a}") }
     pub fn toast_botao(t: &str, b: &str, c: &str, x: Option<(&str, &str)>) { println!("aviso: {t} | {b} | {c} | {x:?}") }
+    pub fn toast_botoes(t: &str, b: &str, c: &str, x: &[(String, String)], n: Option<&str>) { println!("aviso: {t} | {b} | {c} | {x:?} | {n:?}") }
     pub fn lixeira(l: &[String]) -> Result<(), String> {
         let d = std::path::PathBuf::from(std::env::var("TG_LIXEIRA").map_err(|_| "Sem Lixeira.")?);
         let _ = std::fs::create_dir_all(&d);

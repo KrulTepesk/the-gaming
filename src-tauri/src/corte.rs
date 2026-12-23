@@ -13,6 +13,11 @@ pub struct Corte {
     um: Mutex<()>,
 }
 
+/// Gravando algum corte agora?
+pub fn ocupado(app: &AppHandle) -> bool {
+    app.state::<Arc<Corte>>().um.try_lock().is_err()
+}
+
 pub struct Info {
     pub dur: f64,
     pub w: u32,
@@ -669,7 +674,7 @@ mod tests {
         assert_eq!(um_menor(&m, &tmp, &v("mudo.mp4", 0.0, 0.0).path, (720, 2000), true, &AtomicBool::new(false), &|_, _| {}, &|_, _| panic!()).unwrap(), None, "ja era pequeno");
         // o som em numeros
         let i = std::time::Instant::now();
-        let p = crate::som::pcm(&m, &tmp, &u, None).unwrap();
+        let p = crate::som::pcm(&m, &tmp, &u, 0.0, None).unwrap();
         println!("som de {:.1} s lido em {:?}", p.len() as f64 / 8000.0, i.elapsed());
         assert!((p.len() as f64 / 8000.0 - 60.0).abs() < 2.0);
         assert!(grava(&m, &tmp, &[v("nada.mp4", 0.0, 0.0)], &Modo { limite: 20, ..Default::default() }, &AtomicBool::new(false), &|_, _| {}).is_err());

@@ -25,6 +25,12 @@ try {
   Espera 'reabriu na versao nova' { (Get-Content $aviso -Raw | ConvertFrom-Json).app -eq '99.0.0' }
   Espera 'apagou a versao antiga' { -not (Test-Path "$pasta/Tsuzuku.antigo.exe") }
   if (@(Get-Process Tsuzuku).Count -ne 1) { throw 'Devia ter so um aberto' }
+  # so na bandeja: troca sozinho e continua sem abrir janela
+  Get-Process Tsuzuku | Stop-Process -Force; Start-Sleep 2; Copy-Item teste-atualiza.exe "$pasta/Tsuzuku.exe" -Force
+  Start-Process "$pasta/Tsuzuku.exe" -ArgumentList '--bandeja'
+  Espera 'trocou sozinho na bandeja' { (Get-FileHash "$pasta/Tsuzuku.exe").Hash -eq $sha }
+  Espera 'voltou para a bandeja' { $x = @(Get-Process Tsuzuku); $x.Count -eq 1 -and $x[0].StartTime -gt (Get-Item "$pasta/Tsuzuku.exe").LastWriteTime }
+  Start-Sleep 6; if (@(Get-Process Tsuzuku | Where-Object { $_.MainWindowHandle -ne 0 }).Count) { throw 'Abriu a janela sem ninguem pedir' }; Write-Host 'ok: sem abrir janela'
 } finally {
   Get-Process Tsuzuku -ErrorAction SilentlyContinue | Stop-Process -Force
   $http | Stop-Process -Force

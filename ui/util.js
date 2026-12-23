@@ -27,6 +27,15 @@ function faltam(i){
   if(i.latest!=null)return Math.max(0,Math.floor(i.latest)-Math.floor(i.progress));
   return null;
 }
+/* o que falta para terminar: episodios ou capitulos, e o tempo em segundos */
+function resta(i){
+  if(i.kind==='jogo'||i.status==='completo')return null;
+  if(i.kind==='filme')return i.progress>=1?null:{n:1,s:(i.minutes||110)*60};
+  let n=null;
+  if(i.kind==='serie'){const s=seasons(i),k=Object.keys(s);if(k.length)n=k.reduce((a,t)=>+t<i.season?a:a+s[t],0)-i.progress}
+  else if(i.total)n=i.total-i.progress;else n=faltam(i);
+  return n==null?null:{n:Math.max(0,Math.ceil(n)),s:Math.max(0,n)*60*(read(i)?5:i.minutes||(i.kind==='serie'?45:24))};
+}
 /* proximo passo: {season,progress,amount,status} ou null se ja esta no fim */
 function proximo(i){
   let {season,progress,status}=i;
@@ -51,6 +60,9 @@ function onde(i){
 function extra(i){
   if(i.kind==='jogo')return i.status==='andamento'?'Jogando':ST[i.status];
   const f=faltam(i);
+  const r=resta(i);
+  /* ja saiu tudo: nao sao novos, sao os que faltam */
+  if(i.status==='andamento'&&i.kind!=='filme'&&r?.n&&(f==null||i.total&&i.latest>=i.total))return`${r.n===1?'Falta':'Faltam'} ${n1(r.n)}`;
   if(i.status==='andamento'&&f)return pl(f,'novo','novos');
   if(i.status==='andamento'&&f===0&&i.next_at)return'Sai '+quando(i.next_at);
   if(i.status==='andamento'&&f===0)return'Em dia';
@@ -82,9 +94,9 @@ document.addEventListener('error',e=>{const t=e.target;if(!t.matches?.('img'))re
 let avT;const AV=$('#avisos');
 const topo=()=>$('#dlg2').open?$('#dlg2'):$('#dlg').open?$('#dlg'):document.body;
 for(const d of['#dlg','#dlg2'])$(d).addEventListener('close',()=>topo().append(AV));
-function aviso(t,rot,fn){
-  const a=AV;a.innerHTML=`<div class="av"><span>${esc(t)}</span>${rot?`<button>${esc(rot)}</button>`:''}</div>`;
-  if(rot)$('button',a).onclick=()=>{a.innerHTML='';fn()};
+function aviso(t,rot,fn,rot2,fn2){
+  const a=AV;a.innerHTML=`<div class="av"><span>${esc(t)}</span>${rot2?`<button>${esc(rot2)}</button>`:''}${rot?`<button>${esc(rot)}</button>`:''}</div>`;
+  const bs=$$('button',a);if(rot)bs.at(-1).onclick=()=>{a.innerHTML='';fn()};if(rot2)bs[0].onclick=()=>{a.innerHTML='';fn2()};
   topo().append(a);
   clearTimeout(avT);avT=setTimeout(()=>a.innerHTML='',rot?6500:4000);
 }

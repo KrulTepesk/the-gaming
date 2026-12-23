@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod abertura;
 mod api;
 mod baixados;
 mod corte;
@@ -96,6 +97,129 @@ fn bump(s: State<App>, id: i64, season: i64, progress: f64, amount: f64, status:
     db::bump(&c, id, season, progress, amount, &status)?;
     mal::enqueue(&c, id);
     Ok(())
+}
+
+/// Volta uma marca. Sem `ev`, a ultima da obra.
+#[tauri::command]
+fn desfaz(s: State<App>, id: i64, ev: Option<i64>) -> R<Value> {
+    let mut c = s.db.lock().unwrap();
+    let r = db::desfaz(&mut c, id, ev)?;
+    mal::enqueue(&c, id);
+    Ok(r)
+}
+#[tauri::command]
+fn historico(s: State<App>) -> R<Vec<Value>> {
+    db::historico(&s.db.lock().unwrap()).map_err(e)
+}
+
+/* ---------- notas dos episodios ---------- */
+
+/// A pergunta da nota que esta aberta na janela principal ou no aviso do Windows.
+static NOTA: Mutex<Option<Value>> = Mutex::new(None);
+
+pub fn quer_nota(c: &Connection) -> bool {
+    db::setting(c, "nota_ep").as_deref() != Some("0")
+}
+
+/// Pergunta a nota na janela principal e, se ela nao estiver na frente, num aviso com botoes.
+pub fn pede_nota(app: &AppHandle, v: Value) {
+    let (t, n, k) = (v["title"].as_str().unwrap_or("").to_string(), v["num"].as_f64().unwrap_or(0.0), v["k"].as_str().unwrap_or("").to_string());
+    let o = if v["kind"] == "filme" { "Que nota você dá para o filme?".to_string() } else { format!("Que nota você dá para o episódio {n}?") };
+    *NOTA.lock().unwrap() = Some(v.clone());
+    let _ = app.emit("nota", v);
+    if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        sys::toast_botoes(&t, &o, "abrir", &[2, 4, 6, 8, 10].map(|x| (x.to_string(), format!("nota/{k}/{x}"))), None);
+    }
+}
+
+#[tauri::command]
+fn nota_pend() -> Option<Value> {
+    NOTA.lock().unwrap().clone()
+}
+/// Abre a pergunta para um episodio que a pessoa acabou de marcar na mao.
+#[tauri::command]
+fn nota_pede(app: AppHandle, s: State<App>, id: i64, temp: i64, num: f64) {
+    let v = db::falta_nota(&s.db.lock().unwrap(), id, Some(temp), num);
+    if let Some(v) = v {
+        *NOTA.lock().unwrap() = Some(v.clone());
+        let _ = app.emit("nota", v);
+    }
+}
+#[tauri::command]
+fn nota_nao(app: AppHandle) {
+    *NOTA.lock().unwrap() = None;
+    *app.state::<player::Player>().nota.lock().unwrap() = None;
+    let _ = app.emit("nota", Value::Null);
+}
+/// Guarda a nota e fecha a pergunta, se for a dela. Devolve o que falta perguntar: a nota da obra, quando ela acabou.
+#[tauri::command]
+fn nota_da(app: AppHandle, s: State<App>, id: i64, temp: i64, num: f64, nota: Option<f64>) -> R<Option<Value>> {
+    let r = {
+        let c = s.db.lock().unwrap();
+        db::da_nota(&c, id, temp, num, nota)?;
+        let i = db::rows(&c, "SELECT kind, title, status, season, progress, score, (SELECT AVG(nota) FROM notas n WHERE n.item=items.id) AS media, (SELECT COUNT(*) FROM notas n WHERE n.item=items.id) AS quantas FROM items WHERE id=?1", &[&id]).map_err(e)?.pop();
+        if i.as_ref().is_some_and(|i| i["kind"] == "filme") {
+            mal::enqueue(&c, id);
+        }
+        i.filter(|i| nota.is_some() && i["kind"] != "filme" && i["status"] == "completo" && i["score"].is_null() && i["progress"].as_f64() == Some(num))
+            .map(|i| json!({"id": id, "obra": true, "title": i["title"], "kind": i["kind"], "media": i["media"], "quantas": i["quantas"], "k": format!("o{id}")}))
+    };
+    let k = format!("n{id}-{temp}-{num}");
+    let da = |m: &Mutex<Option<Value>>| m.lock().unwrap().take_if(|v| v["k"] == json!(k)).is_some();
+    da(&app.state::<player::Player>().nota);
+    if da(&NOTA) || r.is_some() {
+        *NOTA.lock().unwrap() = r.clone();
+        let _ = app.emit("nota", r.clone());
+    }
+    let _ = app.emit("changed", ());
+    Ok(r)
+}
+#[tauri::command]
+fn notas(s: State<App>, id: i64) -> R<Vec<Value>> {
+    db::rows(&s.db.lock().unwrap(), "SELECT temp, num, nota FROM notas WHERE item=?1 ORDER BY temp, num", &[&id]).map_err(e)
+}
+
+/* ---------- listas ---------- */
+
+#[tauri::command]
+fn listas(s: State<App>) -> R<Vec<Value>> {
+    let c = s.db.lock().unwrap();
+    let mut l = db::rows(&c, "SELECT id, nome FROM listas ORDER BY nome COLLATE NOCASE", &[]).map_err(e)?;
+    let n = db::rows(&c, "SELECT lista, item FROM na_lista ORDER BY ts, item", &[]).map_err(e)?;
+    for x in &mut l {
+        x["itens"] = n.iter().filter(|y| y["lista"] == x["id"]).map(|y| y["item"].clone()).collect();
+    }
+    Ok(l)
+}
+/// Sem `id`, cria. Com `nome` vazio, apaga (as obras continuam na estante).
+#[tauri::command]
+fn lista_salva(s: State<App>, id: Option<i64>, nome: String) -> R<i64> {
+    let c = s.db.lock().unwrap();
+    let n: String = nome.trim().chars().take(60).collect();
+    match (id, n.is_empty()) {
+        (Some(i), true) => c.execute("DELETE FROM listas WHERE id=?1", [i]).map(|_| i).map_err(e),
+        (Some(i), false) => c.execute("UPDATE listas SET nome=?2 WHERE id=?1", params![i, n]).map(|_| i).map_err(e),
+        (None, true) => Err("Dê um nome para a lista.".into()),
+        (None, false) => {
+            if c.query_row("SELECT 1 FROM listas WHERE nome=?1 COLLATE NOCASE", [&n], |_| Ok(())).is_ok() {
+                return Err("Você já tem uma lista com esse nome.".into());
+            }
+            c.execute("INSERT INTO listas(nome,ts) VALUES(?1,?2)", params![n, db::now()]).map_err(e)?;
+            Ok(c.last_insert_rowid())
+        }
+    }
+}
+#[tauri::command]
+fn lista_poe(s: State<App>, id: i64, item: i64, tem: bool) -> R<()> {
+    let c = s.db.lock().unwrap();
+    if tem { c.execute("INSERT OR IGNORE INTO na_lista(lista,item,ts) VALUES(?1,?2,?3)", params![id, item, db::now()]) } else { c.execute("DELETE FROM na_lista WHERE lista=?1 AND item=?2", [id, item]) }.map(|_| ()).map_err(e)
+}
+
+/// Nada aberto e nenhum trabalho no meio: da para trocar de versao sem ninguem notar.
+pub fn parado(app: &AppHandle) -> bool {
+    let a = app.state::<App>();
+    let on = db::setting(&a.db.lock().unwrap(), "att_sozinho").as_deref() != Some("0");
+    on && app.webview_windows().is_empty() && !local::JOGANDO.load(Ordering::SeqCst) && !a.syncing.load(Ordering::SeqCst) && !corte::ocupado(app)
 }
 
 #[tauri::command]
@@ -347,6 +471,14 @@ fn continua_nao(s: State<App>, id: String) -> R<()> {
     s.db.lock().unwrap().execute("UPDATE continua SET ignora=1 WHERE id=?1", [id]).map(|_| ()).map_err(e)
 }
 #[tauri::command]
+fn continua_volta(app: AppHandle, s: State<App>, id: String) -> R<i64> {
+    let i = temporada::volta(&s.db.lock().unwrap(), &id)?;
+    // busca os episodios da temporada nova
+    let a = s.inner().clone();
+    std::thread::spawn(move || { sync::run(&a.db, Some(i)); let _ = app.emit("changed", ()); });
+    Ok(i)
+}
+#[tauri::command]
 async fn animes_da_temporada(ano: i64, estacao: String) -> R<Value> {
     bg(move || temporada::temporada(ano, &estacao)).await
 }
@@ -406,7 +538,7 @@ fn update_state(u: State<update::Updater>) -> Value {
 async fn check_update(app: AppHandle) -> R<Value> {
     bg(move || {
         let u = app.state::<update::Updater>();
-        u.check(&app);
+        u.check(&app, false);
         Ok(u.state())
     })
     .await
@@ -414,7 +546,7 @@ async fn check_update(app: AppHandle) -> R<Value> {
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> R<()> {
-    bg(move || app.state::<update::Updater>().install(&app)).await
+    bg(move || app.state::<update::Updater>().install(&app, false)).await
 }
 
 #[tauri::command]
@@ -820,6 +952,28 @@ fn pl_estado(app: AppHandle) -> Value {
 async fn pl_cmd(app: AppHandle, args: Value) -> R<Value> {
     bg(move || player::comando(&app, args)).await
 }
+/// Onde fica a abertura do episodio aberto. Na primeira vez, ouve o arquivo para achar.
+#[tauri::command]
+async fn pl_abertura(app: AppHandle, s: State<'_, App>) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || Ok(match player::atual(&app) { Some((id, p, _)) => abertura::estado(&a, id, &p), None => Value::Null })).await
+}
+#[tauri::command]
+async fn pl_abertura_marca(app: AppHandle, s: State<'_, App>, de: f64, ate: f64) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let (id, p, l) = player::atual(&app).ok_or("Isso vale para episódios da sua estante.")?;
+        abertura::marca(&app, &a, id, &p, de, ate, l)?;
+        Ok(abertura::estado(&a, id, &p))
+    })
+    .await
+}
+#[tauri::command]
+fn pl_abertura_tira(app: AppHandle, s: State<App>) -> R<()> {
+    let (id, ..) = player::atual(&app).ok_or("O player fechou.")?;
+    abertura::esquece(s.inner(), id)
+}
+
 #[tauri::command]
 async fn pl_vai(app: AppHandle, idx: usize) -> R<()> {
     bg(move || player::vai(&app, idx)).await
@@ -864,6 +1018,7 @@ async fn pl_janela(window: tauri::WebviewWindow, cheia: Option<bool>, mini: Opti
 struct MangaPc(Mutex<Value>);
 
 fn mangapc(app: &AppHandle, id: i64, title: String, kind: String, l: Vec<Value>, idx: usize) -> R<()> {
+    app.state::<local::Manga>().0.lock().unwrap().clear();
     *app.state::<MangaPc>().0.lock().unwrap() = json!({"item": id, "titulo": title, "kind": kind, "caps": l, "idx": idx});
     if let Some(w) = app.get_webview_window("mangapc") {
         let _ = (w.set_title(&format!("{title} - Tsuzuku")), w.unminimize(), w.show(), w.set_focus());
@@ -890,12 +1045,23 @@ async fn cap_abre(app: AppHandle, s: State<'_, App>, idx: usize) -> R<Value> {
             sys::open(p);
             return Err("Esse formato abre no programa padrão do Windows.".into());
         }
-        let cap = local::abre_cap(std::path::Path::new(p))?;
-        let n = cap.pags.len();
-        *app.state::<local::Manga>().0.lock().unwrap() = Some(cap);
+        let n = app.state::<local::Manga>().poe(idx, p)?;
         st.0.lock().unwrap()["idx"] = json!(idx);
         let pos: f64 = a.db.lock().unwrap().query_row("SELECT pos FROM videos WHERE path=?1 AND pos<dur-1", [p], |r| r.get(0)).unwrap_or(0.0);
         Ok(json!({"n": n, "pos": pos, "cap": v}))
+    })
+    .await
+}
+
+/// Deixa o capitulo seguinte pronto enquanto a pessoa le este. Devolve quantas paginas ele tem.
+#[tauri::command]
+async fn cap_adianta(app: AppHandle, idx: usize) -> R<usize> {
+    bg(move || {
+        let v = app.state::<MangaPc>().0.lock().unwrap()["caps"][idx].clone();
+        match v["path"].as_str() {
+            Some(p) if v["tipo"] != "fora" => app.state::<local::Manga>().poe(idx, p),
+            _ => Ok(0),
+        }
     })
     .await
 }
@@ -948,12 +1114,13 @@ fn spawn_sync(app: AppHandle, a: App) {
         }
         extras::offers(&a.db);
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| temporada::continuacoes(&a.db)));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| temporada::series(&a.db)));
         let (av, on) = {
             let c = a.db.lock().unwrap();
             (temporada::avisos(&c), db::setting(&c, "av_continua").as_deref() != Some("0"))
         };
         for (id, t, x) in av.iter().take(if on { 3 } else { 0 }) {
-            sys::toast_botao(t, x, "descobrir", Some(("Colocar na fila", &format!("fila/{id}"))));
+            sys::toast_botao(t, x, "descobrir", Some((if id.starts_with("tv") { "Voltar a ver" } else { "Colocar na fila" }, &format!("fila/{id}"))));
         }
         if on && av.len() > 3 {
             sys::toast_botao("Continuações", &format!("E mais {}. Veja em Descobrir.", av.len() - 3), "descobrir", None);
@@ -1033,7 +1200,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas','continua_ids') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas','continua_ids') AND k NOT LIKE 'recno|%' AND k NOT LIKE 'serie_vi|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -1087,19 +1254,25 @@ fn del_bg(s: State<App>, key: String) -> R<()> {
 }
 
 /// Resposta para "Marcar o episodio 7?".
-fn answer_sug(app: &AppHandle, a: &App, k: &str, sim: bool) -> R<()> {
+fn answer_sug(app: &AppHandle, a: &App, k: &str, sim: bool, nota: Option<f64>) -> R<()> {
     let v = { let mut g = a.sug.lock().unwrap(); if g.as_ref().is_some_and(|v| v["k"] == k) { g.take() } else { None } };
     let _ = app.emit("sug", Value::Null);
     let Some(v) = v.filter(|_| sim) else { return Ok(()) };
     let id = v["id"].as_i64().unwrap_or(0);
-    {
+    let falta = {
         let c = a.db.lock().unwrap();
-        db::mark(&c, id, v["season"].as_i64().unwrap_or(1), v["num"].as_f64().unwrap_or(0.0))?;
+        let (t, n) = (v["season"].as_i64().unwrap_or(1), v["num"].as_f64().unwrap_or(0.0));
+        db::mark(&c, id, t, n)?;
         mal::enqueue(&c, id);
-    }
+        if quer_nota(&c) { db::falta_nota(&c, id, Some(t), n) } else { None }
+    };
     let _ = app.emit("changed", ());
     let _ = app.emit("marquei", v);
-    Ok(())
+    match (nota, falta) {
+        (Some(n), Some(x)) => nota_da(app.clone(), app.state(), id, x["temp"].as_i64().unwrap_or(1), x["num"].as_f64().unwrap_or(0.0), Some(n)).map(|_| ()),
+        (None, Some(x)) => { pede_nota(app, x); Ok(()) }
+        _ => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -1109,7 +1282,7 @@ fn sug(s: State<App>) -> Option<Value> {
 
 #[tauri::command]
 fn sug_resp(app: AppHandle, s: State<App>, k: String, sim: bool) -> R<()> {
-    answer_sug(&app, s.inner(), &k, sim)
+    answer_sug(&app, s.inner(), &k, sim, None)
 }
 
 #[tauri::command]
@@ -1429,7 +1602,14 @@ fn aviso_clicado(app: &AppHandle, alvo: &str) {
     let alvo = alvo.trim_end_matches('/');
     if let Some(k) = alvo.strip_prefix("marcar/") {
         // vale so para a pergunta que esta aberta agora
-        let _ = answer_sug(app, &a, k, true);
+        // "marcar/CODIGO" ou "marcar/CODIGO/NOTA"
+        let (k, n) = k.split_once('/').map(|(k, n)| (k, n.parse().ok())).unwrap_or((k, None));
+        let _ = answer_sug(app, &a, k, true, n);
+    } else if let Some((k, n)) = alvo.strip_prefix("nota/").and_then(|x| x.rsplit_once('/')) {
+        let v = NOTA.lock().unwrap().clone().filter(|v| v["k"] == k);
+        if let (Some(v), Ok(n)) = (v, n.parse::<f64>()) {
+            let _ = nota_da(app.clone(), app.state(), v["id"].as_i64().unwrap_or(0), v["temp"].as_i64().unwrap_or(1), v["num"].as_f64().unwrap_or(0.0), Some(n));
+        }
     } else if let Some(id) = alvo.strip_prefix("assistir/").and_then(|x| x.parse::<i64>().ok()) {
         let h = app.clone();
         std::thread::spawn(move || if let Err(x) = abre_obra(&h, &a, id, None) {
@@ -1438,7 +1618,15 @@ fn aviso_clicado(app: &AppHandle, alvo: &str) {
         });
     } else if let Some(k) = alvo.strip_prefix("fila/") {
         let c = a.db.lock().unwrap();
-        if let Some(mut x) = temporada::uma(&c, k) {
+        if k.starts_with("tv") {
+            let ok = temporada::volta(&c, k);
+            let t: String = ok.as_ref().ok().and_then(|i| c.query_row("SELECT title FROM items WHERE id=?1", [i], |r| r.get(0)).ok()).unwrap_or_default();
+            drop(c);
+            if ok.is_ok() {
+                sys::toast(&t, "Voltou para a sua estante, na temporada nova.");
+            }
+            let _ = app.emit("changed", ());
+        } else if let Some(mut x) = temporada::uma(&c, k) {
             x["status"] = json!("quero");
             let ok = db::save_item(&c, &x);
             drop(c);
@@ -1572,19 +1760,28 @@ fn watch(app: AppHandle, a: App) {
                 if let Some(s) = snap.as_ref().filter(|s| s.playing) {
                     w.push(format!("{} {}", s.title, s.artist));
                 }
-                let v = olho.tick(&a.db.lock().unwrap(), now, wd, &w);
+                let v = olho.tick(&a.db.lock().unwrap(), now, wd, &w, snap.as_ref().filter(|s| s.playing && tracker::is_browser(&s.app)).map(|s| (s.agora, s.dur)));
                 if let Some(v) = v {
                     let (k, n) = (v["k"].as_str().unwrap_or("").to_string(), v["num"].as_f64().unwrap_or(0.0));
                     let t = v["title"].as_str().unwrap_or("").to_string();
                     let o = match v["kind"].as_str() { Some("filme") => "como visto".into(), Some("manga" | "manhua" | "manhwa") => format!("o capítulo {n}"), _ => format!("o episódio {n}") };
                     *a.sug.lock().unwrap() = Some(v.clone());
                     if modo == "sozinho" {
-                        let _ = answer_sug(&app, &a, &k, true);
+                        let _ = answer_sug(&app, &a, &k, true, None);
                     } else {
-                        let _ = app.emit("sug", v);
+                        let _ = app.emit("sug", v.clone());
                     }
                     if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
-                        if modo == "sozinho" { sys::toast(&t, &format!("Marquei {o}.")) } else { sys::toast_with(&t, &format!("Marcar {o}?"), &format!("marcar/{k}")) }
+                        let com_nota = quer_nota(&a.db.lock().unwrap()) && matches!(v["kind"].as_str(), Some("anime" | "serie" | "filme"));
+                        if modo == "sozinho" {
+                            // com a nota ligada, o aviso que pergunta a nota ja saiu
+                            if !com_nota { sys::toast(&t, &format!("Marquei {o}.")) }
+                        } else if com_nota {
+                            let b: Vec<(String, String)> = std::iter::once(("Marcar".to_string(), format!("marcar/{k}"))).chain([4, 6, 8, 10].map(|n| (format!("Nota {n}"), format!("marcar/{k}/{n}")))).collect();
+                            sys::toast_botoes(&t, &format!("Marcar {o}? Se quiser, já dê a nota."), "abrir", &b, None);
+                        } else {
+                            sys::toast_with(&t, &format!("Marcar {o}?"), &format!("marcar/{k}"))
+                        }
                     }
                 }
             }
@@ -1687,19 +1884,21 @@ fn main() {
         }).build())
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
+            desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
-            escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
+            escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
-        // paginas do capitulo aberto: http://paginas.localhost/NUMERO
+        // paginas do capitulo aberto: http://paginas.localhost/CAPITULO/PAGINA
         .register_asynchronous_uri_scheme_protocol("paginas", |ctx, req, resp| {
             let h = ctx.app_handle().clone();
             let ok = ctx.webview_label() == "mangapc";
-            let n: Option<usize> = req.uri().path().trim_start_matches('/').split('/').next().and_then(|x| x.parse().ok());
+            let mut p = req.uri().path().trim_start_matches('/').split('/').map(|x| x.parse::<usize>().ok());
+            let n = p.next().flatten().zip(p.next().flatten());
             std::thread::spawn(move || {
                 let g = h.state::<local::Manga>();
-                let r = n.filter(|_| ok).and_then(|n| local::pagina(g.0.lock().unwrap().as_ref()?, n));
+                let r = n.filter(|_| ok).and_then(|(c, n)| local::pagina(&g.0.lock().unwrap().iter().find(|x| x.0 == c)?.1, n));
                 let b = tauri::http::Response::builder();
                 resp.respond(match r {
                     Some((d, t)) => b.header("Content-Type", t).header("Cache-Control", "no-store").body(d),

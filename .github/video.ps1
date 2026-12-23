@@ -60,7 +60,7 @@ Write-Host 'ok: video atras, controles na frente'
 if ($a -ne $b) { throw "O clique nao pausou: $a $b" }; Write-Host 'ok: clique pausa'
 [K]::Tecla(0x20)
 Espera 'marca o episodio no fim' { (Banco "SELECT progress FROM items WHERE title='Yamato'") -eq '[[1.0]]' } 60
-Espera 'vai sozinho para o episodio 2' { [K]::Acha('Yamato - Ep. 2 - Tsuzuku') -ne [IntPtr]::Zero } 40
+Espera 'vai sozinho para o episodio 2' { [K]::Acha('Yamato - Ep. 2 - Tsuzuku') -ne [IntPtr]::Zero } 80
 [K]::PostMessageW([K]::Acha('Yamato - Ep. 2 - Tsuzuku'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
 Espera 'fechar a janela fecha o mpv' { -not (Get-Process mpv -ErrorAction SilentlyContinue) } 20
 

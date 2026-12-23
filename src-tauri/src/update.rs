@@ -28,6 +28,8 @@ fn test_base() -> Option<String> {
     Some(api::base("TG_ATUALIZA", "")).filter(|s| !s.is_empty())
 }
 
+const ABERTO: &str = "O app foi aberto durante a atualização.";
+
 #[derive(Default)]
 struct State {
     new: Option<Value>,
@@ -81,7 +83,7 @@ impl Updater {
     }
 
     /// Confere agora. Avisa uma unica vez por versao.
-    pub fn check(&self, app: &AppHandle) -> bool {
+    pub fn check(&self, app: &AppHandle, quieto: bool) -> bool {
         let r = fetch();
         let mut tell = None;
         {
@@ -106,7 +108,7 @@ impl Updater {
         let _ = app.emit("update", self.state());
         if let Some(v) = tell {
             let focada = app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false));
-            if !focada {
+            if !focada && !quieto {
                 sys::toast(&format!("Saiu o Tsuzuku {v}"), "Clique para abrir e atualizar.");
             }
         }
@@ -146,7 +148,7 @@ impl Updater {
     }
 
     /// Baixa, troca e reabre. Se der erro, o app atual continua como estava.
-    pub fn install(&self, app: &AppHandle) -> Result<(), String> {
+    pub fn install(&self, app: &AppHandle, bandeja: bool) -> Result<(), String> {
         let m = {
             let mut s = self.0.lock().unwrap();
             if s.busy {
@@ -159,9 +161,18 @@ impl Updater {
         let _ = app.emit("update", self.state());
         let r = (|| {
             let b = self.download(app, &m["windows"])?;
+            // abriram o app enquanto baixava: fica para depois, com o botao
+            if bandeja && !crate::parado(app) {
+                return Err(ABERTO.to_string());
+            }
             let exe = std::env::current_exe().map_err(|_| "Não achei o arquivo do app.")?;
             swap(&exe, &b, Duration::from_millis(2500))?;
-            if std::process::Command::new(&exe).args(["--espera", &std::process::id().to_string()]).spawn().is_err() {
+            let mut c = std::process::Command::new(&exe);
+            c.args(["--espera", &std::process::id().to_string()]);
+            if bandeja {
+                c.arg("--bandeja");
+            }
+            if c.spawn().is_err() {
                 let _ = std::fs::remove_file(&exe);
                 let _ = std::fs::rename(sibling(&exe, "antigo"), &exe);
                 return Err("A versão nova não abriu, então mantive a atual.".to_string());
@@ -218,14 +229,21 @@ pub fn run(app: AppHandle) {
     std::thread::spawn(cleanup);
     let mut retry = 15;
     rename_install(&app);
+    let mut falhou = 0;
     loop {
         let up = app.state::<Updater>();
-        let ok = up.check(&app);
-        // no teste automatico de troca nao tem ninguem para clicar no botao
-        if option_env!("TG_ATUALIZA").is_some_and(|s| !s.is_empty()) && up.state()["new"].is_object() {
-            let _ = up.install(&app);
+        let sozinho = falhou < 3 && crate::parado(&app);
+        let ok = up.check(&app, sozinho);
+        // na bandeja, sem nada aberto: troca sem incomodar. A trava de 3 evita ficar baixando sem fim
+        if sozinho && up.state()["new"].is_object() && crate::parado(&app) {
+            falhou += up.install(&app, true).is_err_and(|e| e != ABERTO) as u8;
         }
-        std::thread::sleep(Duration::from_secs(if ok { 300 } else { retry }));
+        // no teste automatico de troca nao tem ninguem para clicar no botao
+        let teste = option_env!("TG_ATUALIZA").is_some_and(|s| !s.is_empty());
+        if teste && !app.webview_windows().is_empty() && up.state()["new"].is_object() {
+            let _ = up.install(&app, false);
+        }
+        std::thread::sleep(Duration::from_secs(if teste { 4 } else if ok { 300 } else { retry }));
         retry = if ok { 15 } else { (retry * 2).min(300) };
     }
 }

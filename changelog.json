@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.10.0",
+    "data": "2026-12-23",
+    "titulo": "Nota de cada episódio, pular abertura e listas",
+    "itens": [
+      {"tipo": "novo", "texto": "No fim de cada episódio, o app pergunta a sua nota. As notas ficam na ficha da obra, onde também dá para dar, mudar e tirar. Se não quiser a pergunta, desligue em Ajustes, Assistir e ler."},
+      {"tipo": "novo", "texto": "Pular abertura: no player, marque uma vez onde a abertura começa e termina. O app acha a mesma música nos outros episódios e pode pular sozinho."},
+      {"tipo": "novo", "texto": "Listas: junte animes, séries, filmes, mangás e jogos do jeito que quiser."},
+      {"tipo": "novo", "texto": "Histórico, na tela Hoje: veja o que marcou e volte atrás se marcou errado."},
+      {"tipo": "novo", "texto": "Aviso de temporada nova das séries que você terminou."},
+      {"tipo": "novo", "texto": "Mangás do PC em duas páginas lado a lado, e o próximo capítulo já fica carregado."},
+      {"tipo": "novo", "texto": "Com o app só na bandeja e sem jogo aberto, ele se atualiza sozinho. Dá para desligar em Ajustes, Versão."},
+      {"tipo": "melhoria", "texto": "A pergunta para marcar o que você vê no navegador agora vem no fim do episódio, e não na metade."},
+      {"tipo": "melhoria", "texto": "A ficha mostra quantos episódios faltam e quanto tempo isso dá. As abas de animes, séries e filmes mostram o total."},
+      {"tipo": "melhoria", "texto": "Ajustes separados por assunto, com busca."}
+    ]
+  },
+  {
     "versao": "0.9.0",
     "data": "2026-12-23",
     "titulo": "Montagem melhor, clipes menores e limite por jogo",

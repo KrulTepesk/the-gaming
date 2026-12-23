@@ -79,8 +79,53 @@ pub fn continuacoes(m: &Mutex<Connection>) -> Result<(), String> {
     t.commit().map_err(|e| e.to_string())
 }
 
+/// Temporadas novas das series que a pessoa terminou, pelo TVmaze. Olha cada uma no maximo uma vez por dia.
+pub fn series(m: &Mutex<Connection>) -> Result<(), String> {
+    let l = {
+        let c = m.lock().unwrap();
+        db::rows(&c, "SELECT id, title, source_id, season, cover, kind, (SELECT v FROM settings WHERE k='serie_vi|'||items.id) AS vi FROM items WHERE source='tvmaze' AND status='completo'", &[]).unwrap_or_default()
+    };
+    let hoje = db::now();
+    for i in l {
+        let vi: Option<i64> = i["vi"].as_str().and_then(|x| x.parse().ok());
+        if vi.is_some_and(|v| v > hoje - 86_400) {
+            continue;
+        }
+        let (item, sid, s) = (i["id"].as_i64().unwrap_or(0), i["source_id"].as_str().unwrap_or(""), i["season"].as_i64().unwrap_or(1));
+        let ts = api::tvmaze_seasons(sid)?;
+        let mut c = m.lock().unwrap();
+        let t = c.transaction().map_err(|e| e.to_string())?;
+        if let Some((n, quando, fim)) = ts.into_iter().find(|x| x.0 > s) {
+            let est = match quando { Some(q) if q <= hoje => if fim.is_some_and(|f| f < hoje) { "FINISHED" } else { "RELEASING" }, _ => "NOT_YET_RELEASED" };
+            let id = format!("tv{sid}-{n}");
+            let antes: Option<(String, i64)> = t.query_row("SELECT estado, dia FROM continua WHERE id=?1", [&id], |r| Ok((r.get(0)?, r.get(1)?))).ok();
+            let dia = if quando.is_some() { 3 } else { 0 };
+            let avisar = match &antes {
+                None => vi.is_some(), // na primeira olhada, so entra na lista
+                Some((e, d)) => (e != est && est == "RELEASING") || (est == "NOT_YET_RELEASED" && dia > *d),
+            };
+            let dados = json!({"title": i["title"], "kind": "serie", "cover": i["cover"], "source": "tvmaze", "source_id": id, "volta": item, "temp": n}).to_string();
+            let _ = t.execute("INSERT INTO continua(id,de,dados,estado,quando,dia,avisar) SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS(SELECT 1 FROM items WHERE id=?2)
+                ON CONFLICT(id) DO UPDATE SET de=?2, dados=?3, estado=?4, quando=?5, dia=?6, avisar=MAX(avisar,?7)", params![id, item, dados, est, quando, dia, avisar as i64]);
+        }
+        db::set_setting(&t, &format!("serie_vi|{item}"), &hoje.to_string()).map_err(|e| e.to_string())?;
+        t.commit().map_err(|e| e.to_string())?;
+        drop(c);
+        std::thread::sleep(std::time::Duration::from_millis(if cfg!(debug_assertions) { 10 } else { 600 }));
+    }
+    Ok(())
+}
+
+/// Volta a serie para a estante na temporada nova.
+pub fn volta(c: &Connection, id: &str) -> Result<i64, String> {
+    let x = uma(c, id).ok_or("Essa temporada não está mais na lista.")?;
+    let (item, n) = (x["volta"].as_i64().ok_or("Isso só vale para séries.")?, x["temp"].as_i64().unwrap_or(1));
+    let st = if x["estado"] == "NOT_YET_RELEASED" { "quero" } else { "andamento" };
+    db::save_item(c, &json!({"id": item, "season": n, "progress": 0, "status": st}))
+}
+
 const Q: &str = "SELECT k.id, k.dados, k.estado, k.quando, k.dia, i.title AS de FROM continua k JOIN items i ON i.id=k.de
-    WHERE k.ignora=0 AND i.status='completo' AND NOT EXISTS(SELECT 1 FROM items x WHERE x.source='anilist' AND x.source_id=k.id)";
+    WHERE k.ignora=0 AND i.status='completo' AND (k.id NOT LIKE 'tv%' OR CAST(substr(k.id, instr(k.id,'-')+1) AS INTEGER)>i.season) AND NOT EXISTS(SELECT 1 FROM items x WHERE x.source='anilist' AND x.source_id=k.id)";
 
 fn abre(l: Vec<Value>) -> Vec<Value> {
     l.into_iter().filter_map(|x| {
@@ -115,6 +160,15 @@ pub fn avisos(c: &Connection) -> Vec<(String, String, String)> {
     let _ = c.execute("UPDATE continua SET avisar=0 WHERE avisar=1", []);
     l.iter().map(|x| {
         let (de, q, dia) = (x["de"].as_str().unwrap_or(""), x["quando"].as_i64(), x["dia"].as_i64().unwrap_or(0));
+        if let Some(n) = x["temp"].as_i64() {
+            let t = match (x["estado"].as_str(), q) {
+                (Some("RELEASING"), _) => format!("A temporada {n} já está saindo."),
+                (Some("NOT_YET_RELEASED"), Some(q)) => format!("A temporada {n} estreia em {}.", data(q, dia, c)),
+                (Some("NOT_YET_RELEASED"), _) => format!("A temporada {n} foi anunciada, ainda sem data."),
+                _ => format!("A temporada {n} já saiu."),
+            };
+            return (x["source_id"].as_str().unwrap_or("").to_string(), de.to_string(), t);
+        }
         let t = match (x["estado"].as_str(), q) {
             (Some("RELEASING"), _) => format!("Continuação de {de}: já está saindo."),
             (Some("NOT_YET_RELEASED"), Some(q)) if dia >= 1 => format!("Continuação de {de}: estreia em {}.", data(q, dia, c)),
@@ -160,6 +214,32 @@ pub fn temporada(ano: i64, est: &str) -> Result<Value, String> {
     g.retain(|x| x.0 != k);
     g.push((k, db::now(), r.clone()));
     Ok(r)
+}
+
+/// So confere se o TVmaze ainda responde do mesmo jeito (roda com internet, no teste do Windows).
+#[cfg(test)]
+#[test]
+#[ignore]
+fn rede_series() {
+    // Severance
+    let t = api::tvmaze_seasons("44933");
+    println!("temporadas: {t:?}");
+    assert!(t.is_ok_and(|v| v.len() >= 2 && v[0].1.is_some()));
+}
+
+#[cfg(test)]
+#[test]
+fn temporada_nova_de_serie() {
+    let c = Connection::open_in_memory().unwrap();
+    db::init(&c).unwrap();
+    let id = db::save_item(&c, &json!({"kind": "serie", "title": "Ruptura", "source": "tvmaze", "source_id": "7", "status": "completo", "season": 2, "progress": 10})).unwrap();
+    let d = json!({"kind": "serie", "title": "Ruptura", "source": "tvmaze", "source_id": "tv7-3", "volta": id, "temp": 3}).to_string();
+    c.execute("INSERT INTO continua(id,de,dados,estado,quando,dia,avisar) VALUES('tv7-3',?1,?2,'NOT_YET_RELEASED',?3,3,1),('tv7-2',?1,?2,'FINISHED',5,3,1)", params![id, d, api::iso("2027-04-05T12:00:00Z")]).unwrap();
+    assert_eq!(lista(&c).len(), 1, "a que ela ja viu nao aparece");
+    assert_eq!(avisos(&c), vec![("tv7-3".to_string(), "Ruptura".to_string(), "A temporada 3 estreia em 5 de abril de 2027.".to_string())]);
+    volta(&c, "tv7-3").unwrap();
+    assert_eq!(db::rows(&c, "SELECT season, progress, status FROM items", &[]).unwrap()[0], json!({"season": 3, "progress": 0.0, "status": "quero"}));
+    assert!(lista(&c).is_empty());
 }
 
 /// So confere se o AniList ainda aceita as duas perguntas (roda com internet, no teste do Windows).
