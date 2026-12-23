@@ -3,6 +3,7 @@
 <head><meta charset="utf-8"><title>Player</title><link rel="stylesheet" href="player.css"></head>
 <body>
 <div id="tela"></div>
+<div id="prev" hidden></div>
 <div id="espera"><div class="roda"></div><b id="et">Abrindo…</b><p id="ep"></p><i id="eb"><u></u></i><button class="b txt" id="er" hidden>Tentar de novo</button></div>
 <div id="flash" aria-hidden="true"></div>
 <header class="c"><h1 id="tit"></h1><p id="sub"></p></header>
@@ -10,7 +11,7 @@
 <div id="fim" hidden><p>A seguir</p><b></b><div><button class="b txt p" id="fja">Assistir agora</button><button class="b txt" id="fnao">Ficar aqui</button></div></div>
 <aside id="painel" class="c" hidden></aside>
 <footer class="c">
-  <div id="tl"><div class="tr"><i id="tb"></i><i id="tp"></i><span id="tcap"></span></div><span id="tcort" hidden></span><input id="ti" type="range" min="0" max="1000" step="1" value="0" aria-label="Posição no vídeo"><output id="tt"></output></div>
+  <div id="tl"><div class="tr"><i id="tb"></i><i id="tp"></i><span id="tcap"></span></div><span id="tcort" hidden></span><span id="tlen" hidden></span><input id="ti" type="range" min="0" max="1000" step="1" value="0" aria-label="Posição no vídeo"><output id="tt"></output></div>
   <div class="bar">
     <button class="b" data-a="ant" id="bant" title="Anterior (Shift+P)" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button>
     <button class="b g" data-a="play" id="bplay" title="Pausar (Espaço)" aria-label="Tocar ou pausar"></button>

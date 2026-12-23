@@ -1,5 +1,18 @@
 [
   {
+    "versao": "0.8.0",
+    "data": "2026-12-23",
+    "titulo": "Clipes para TikTok, página do jogo e animes da temporada",
+    "itens": [
+      {"tipo": "novo", "texto": "Corte em pé, para TikTok, Shorts e Reels: escolha a parte da tela arrastando o quadro, ou use a tela toda com o fundo desfocado."},
+      {"tipo": "novo", "texto": "Texto e câmera lenta no corte, com prévia em cima do vídeo."},
+      {"tipo": "novo", "texto": "Página do jogo: clique na capa e veja as horas por semana, os clipes, a rotina, as anotações e o que tocou jogando."},
+      {"tipo": "novo", "texto": "Abre junto: escolha programas para abrir com o jogo, como o Discord e o Spotify."},
+      {"tipo": "novo", "texto": "Continuações: quando anunciarem, marcarem data ou estrear a continuação de um anime que você terminou, o app avisa e põe na fila com um clique. Todas ficam em Descobrir."},
+      {"tipo": "novo", "texto": "Animes da temporada: tudo o que está saindo agora, por popularidade, nota ou dia da semana."}
+    ]
+  },
+  {
     "versao": "0.7.0",
     "data": "2026-12-23",
     "titulo": "Cortar clipes, pasta única e status no Discord",

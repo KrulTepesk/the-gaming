@@ -14,6 +14,7 @@ mod watch;
 mod stores;
 mod sync;
 mod sys;
+mod temporada;
 mod tracker;
 mod update;
 
@@ -224,16 +225,130 @@ async fn jogo_atalho(app: AppHandle, s: State<'_, App>, id: i64, path: Option<St
     .await
 }
 
+fn menus() -> Vec<std::path::PathBuf> {
+    if let Ok(p) = std::env::var("TG_MENU") {
+        return vec![p.into()];
+    }
+    ["APPDATA", "ProgramData"].iter().filter_map(|k| std::env::var(k).ok()).map(|p| std::path::Path::new(&p).join(r"Microsoft\Windows\Start Menu\Programs")).collect()
+}
+
+/// Programas que podem abrir junto com um jogo. Os icones vem depois, so dos que aparecem na tela.
+#[tauri::command]
+async fn programas(app: AppHandle) -> R<Vec<Value>> {
+    bg(move || { sys::init(); Ok(stores::programas(&areas(&app), &menus())) }).await
+}
+#[tauri::command]
+async fn icone(path: String) -> R<Option<String>> {
+    bg(move || {
+        let l = path.to_lowercase();
+        if ![".lnk", ".exe"].iter().any(|x| l.ends_with(x)) {
+            return Ok(None);
+        }
+        sys::init();
+        Ok(sys::file_icon(&path, 64))
+    })
+    .await
+}
+
+/// Poe (`path` da lista, ou escolhido na janela do Windows) ou tira (`tirar` = posicao) um programa que abre junto.
+#[tauri::command]
+async fn junto(app: AppHandle, s: State<'_, App>, id: i64, path: Option<String>, tirar: Option<usize>) -> R<Option<Vec<Value>>> {
+    let a = s.inner().clone();
+    bg(move || {
+        let le = || -> Vec<Value> { a.db.lock().unwrap().query_row("SELECT junto FROM items WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0)).ok().flatten().and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default() };
+        let mut l = le();
+        if let Some(n) = tirar {
+            if n < l.len() {
+                l.remove(n);
+            }
+        } else {
+            sys::init();
+            let mut x = match path {
+                Some(p) => stores::programas(&areas(&app), &menus()).into_iter().find(|x| x["path"] == json!(p)).ok_or("Esse programa não está mais aí.")?,
+                None => {
+                    let Some(p) = escolhe(&app, "Qual programa abre junto?", false, &["exe"]) else { return Ok(None) };
+                    let n = std::path::Path::new(&p);
+                    if !p.to_lowercase().ends_with(".exe") {
+                        return Err("Escolha um programa, um arquivo .exe.".into());
+                    }
+                    json!({"nome": n.file_stem().map(|x| x.to_string_lossy().to_string()), "path": p, "exe": n.file_name().map(|x| x.to_string_lossy().to_string())})
+                }
+            };
+            if l.iter().any(|y| y["nome"] == x["nome"]) {
+                return Err("Esse já abre junto.".into());
+            }
+            let p = x["path"].as_str().unwrap_or("").to_string();
+            x["icone"] = json!(sys::file_icon(&p, 64));
+            if p.to_lowercase().ends_with(".lnk") {
+                // copia: apagar o atalho original nao atrapalha
+                let d = a.dir.join("atalhos");
+                std::fs::create_dir_all(&d).map_err(e)?;
+                let c = d.join(format!("junto-{}.lnk", &update::sha(p.as_bytes())[..12]));
+                std::fs::copy(&p, &c).map_err(|_| "Não consegui guardar o atalho.")?;
+                x["path"] = json!(c.display().to_string());
+            }
+            l.push(x);
+        }
+        a.db.lock().unwrap().execute("UPDATE items SET junto=?2 WHERE id=?1 AND kind='jogo'", params![id, json!(l).to_string()]).map_err(e)?;
+        Ok(Some(l))
+    })
+    .await
+}
+
+/// Abre o que a pessoa pediu para abrir junto, menos o que ja esta aberto.
+fn abre_junto(l: &[Value]) {
+    if l.is_empty() {
+        return;
+    }
+    let abertos: Vec<String> = sys::procs().iter().map(|x| x.to_lowercase()).collect();
+    for x in l {
+        let (p, exe) = (x["path"].as_str().unwrap_or(""), x["exe"].as_str().unwrap_or("").to_lowercase());
+        if !exe.is_empty() && abertos.contains(&exe) {
+            continue;
+        }
+        if p == "spotify:" {
+            sys::open(p);
+        } else if [".lnk", ".exe"].iter().any(|e| p.to_lowercase().ends_with(e)) && std::path::Path::new(p).is_file() {
+            sys::open_file(p, true);
+        }
+    }
+}
+
+#[tauri::command]
+fn jogo_dados(s: State<App>, id: i64) -> R<Value> {
+    db::jogo(&s.db.lock().unwrap(), id).map_err(e)
+}
+
+/* ---------- continuacoes e temporada ---------- */
+
+#[tauri::command]
+fn continuacoes(s: State<App>) -> Vec<Value> {
+    temporada::lista(&s.db.lock().unwrap())
+}
+#[tauri::command]
+fn continua_nao(s: State<App>, id: String) -> R<()> {
+    s.db.lock().unwrap().execute("UPDATE continua SET ignora=1 WHERE id=?1", [id]).map(|_| ()).map_err(e)
+}
+#[tauri::command]
+async fn animes_da_temporada(ano: i64, estacao: String) -> R<Value> {
+    bg(move || temporada::temporada(ano, &estacao)).await
+}
+
 /// Abre o jogo: pelo atalho que a pessoa marcou ou, sem ele, pelo link da loja.
 #[tauri::command]
 async fn jogar(s: State<'_, App>, id: i64) -> R<()> {
     let a = s.inner().clone();
     bg(move || {
-        let (abre, link): (Option<String>, Option<String>) = a.db.lock().unwrap().query_row("SELECT abre, link FROM items WHERE id=?1 AND kind='jogo'", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "Esse jogo saiu da estante.")?;
+        let (abre, link, junto): (Option<String>, Option<String>, Option<String>) = a.db.lock().unwrap().query_row("SELECT abre, link, junto FROM items WHERE id=?1 AND kind='jogo'", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|_| "Esse jogo saiu da estante.")?;
+        let l: Vec<Value> = junto.and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
+        if !l.is_empty() {
+            sys::init();
+            abre_junto(&l);
+        }
         if let Some(p) = abre.filter(|p| [".lnk", ".url", ".exe"].iter().any(|x| p.to_lowercase().ends_with(x))) {
             if std::path::Path::new(&p).is_file() {
                 sys::init();
-                return if sys::open_file(&p) { Ok(()) } else { Err("O Windows não abriu o jogo. Ele ainda está instalado?".into()) };
+                return if sys::open_file(&p, false) { Ok(()) } else { Err("O Windows não abriu o jogo. Ele ainda está instalado?".into()) };
             }
             if link.is_none() {
                 return Err("Não achei mais o programa desse jogo. Escolha de novo na ficha.".into());
@@ -425,9 +540,9 @@ async fn clip_apaga(app: AppHandle, s: State<'_, App>, paths: Vec<String>) -> R<
 /* ---------- cortar e juntar ---------- */
 
 #[tauri::command]
-async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, nome: String, jogo: String) -> R<Value> {
+async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, fx: Option<corte::Fx>, nome: String, jogo: String) -> R<Value> {
     let a = s.inner().clone();
-    bg(move || corte::faz(&app, &a, partes, limite, mudo, nome, jogo)).await
+    bg(move || corte::faz(&app, &a, partes, limite, mudo, fx.unwrap_or_default(), nome, jogo)).await
 }
 #[tauri::command]
 fn corta_para(app: AppHandle) {
@@ -774,6 +889,17 @@ fn spawn_sync(app: AppHandle, a: App) {
             extras::steam_hours(&a.db.lock().unwrap(), &d);
         }
         extras::offers(&a.db);
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| temporada::continuacoes(&a.db)));
+        let (av, on) = {
+            let c = a.db.lock().unwrap();
+            (temporada::avisos(&c), db::setting(&c, "av_continua").as_deref() != Some("0"))
+        };
+        for (id, t, x) in av.iter().take(if on { 3 } else { 0 }) {
+            sys::toast_botao(t, x, "descobrir", Some(("Colocar na fila", &format!("fila/{id}"))));
+        }
+        if on && av.len() > 3 {
+            sys::toast_botao("Continuações", &format!("E mais {}. Veja em Descobrir.", av.len() - 3), "descobrir", None);
+        }
         a.syncing.store(false, Ordering::SeqCst);
         let _ = app.emit("sync", json!({"on": false, "errs": errs}));
         let _ = app.emit("changed", ());
@@ -849,7 +975,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas','continua_ids') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -1193,9 +1319,18 @@ fn aviso_clicado(app: &AppHandle, alvo: &str) {
             show(&h);
             sys::toast("Não deu para abrir", &x);
         });
+    } else if let Some(k) = alvo.strip_prefix("fila/") {
+        let c = a.db.lock().unwrap();
+        if let Some(mut x) = temporada::uma(&c, k) {
+            x["status"] = json!("quero");
+            let ok = db::save_item(&c, &x);
+            drop(c);
+            sys::toast(x["title"].as_str().unwrap_or(""), if ok.is_ok() { "Entrou na sua fila." } else { "Já estava na sua estante." });
+            let _ = app.emit("changed", ());
+        }
     } else {
-        if alvo == "sessao" {
-            *ALVO.lock().unwrap() = Some("sessao".into());
+        if alvo == "sessao" || alvo == "descobrir" {
+            *ALVO.lock().unwrap() = Some(alvo.into());
         }
         show(app);
         let _ = app.emit("ir", ());
@@ -1431,7 +1566,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
-            area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
+            programas, icone, junto, jogo_dados, continuacoes, continua_nao, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
@@ -1522,10 +1657,12 @@ fn main() {
                 std::thread::spawn(move || loop {
                     std::thread::sleep(Duration::from_secs(1));
                     if let Some(l) = std::fs::read_to_string(&p).ok().filter(|t| !t.is_empty()) {
-                        let ps = l.lines().map(|x| corte::Parte { path: x.trim().into(), de: 0.5, ate: 4.0 }).collect();
+                        let ps: Vec<_> = l.lines().map(|x| corte::Parte { path: x.trim().into(), de: 0.5, ate: 4.0 }).collect();
+                        let fx = json!({"pe": "corta", "x": 0.5, "texto": "TESTE: ação", "lugar": "cima", "quando": "todo", "lenta": [1.0, 2.0, 0.5]});
                         let t = Instant::now();
-                        let r = corte::faz(&h, &a, ps, 20, false, "Teste de ação".into(), "Jogo".into());
-                        let _ = std::fs::write(a.dir.join("corte.json"), json!({"r": r.as_ref().ok(), "erro": r.as_ref().err(), "seg": t.elapsed().as_secs_f64()}).to_string());
+                        let r = corte::faz(&h, &a, ps.clone(), 20, false, Default::default(), "Teste de ação".into(), "Jogo".into());
+                        let f = corte::faz(&h, &a, ps[..1].to_vec(), 20, false, serde_json::from_value(fx).unwrap(), "Em pé".into(), "Jogo".into());
+                        let _ = std::fs::write(a.dir.join("corte.json"), json!({"r": r.as_ref().ok(), "erro": r.as_ref().err(), "fx": f.as_ref().ok(), "erro_fx": f.as_ref().err(), "seg": t.elapsed().as_secs_f64()}).to_string());
                         break;
                     }
                 });

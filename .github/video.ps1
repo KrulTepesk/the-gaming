@@ -83,6 +83,8 @@ Write-Host 'ok: clipes com miniatura'
 @((Get-ChildItem $lol)[0].FullName, (Get-ChildItem $dis)[0].FullName) | Set-Content "$t\pede.txt" -Encoding utf8
 Espera 'o app corta e junta' { Test-Path "$env:TG_DIR\corte.json" } 90
 $cj = Get-Content "$env:TG_DIR\corte.json" -Raw -Encoding utf8; Write-Host $cj; $cj = $cj | ConvertFrom-Json
+$q = "$t\pe.jpg"; ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 $cj.fx.path | Out-Host; ffmpeg -v error -y -ss 1.5 -i $cj.fx.path -frames:v 1 -vf scale=360:-1 $q; Write-Host "FOTO pe $([Convert]::ToBase64String([IO.File]::ReadAllBytes($q)))"
+if ($cj.erro_fx) { throw "O corte em pe falhou: $($cj.erro_fx)" }
 if ($cj.erro -or -not (Test-Path -LiteralPath $cj.r.path) -or -not $cj.r.copiou) { Get-Content "$env:TG_DIR\cortes\erro.txt" -ErrorAction SilentlyContinue | Out-Host; throw 'O app nao cortou' }
 if (@(Get-ChildItem "$env:TG_DIR\minis\*.jpg").Count -lt 2) { throw 'As miniaturas nao ficaram guardadas' }; Write-Host 'ok: miniaturas guardadas'
 # so informa: quanto demora num clipe de 1 minuto em 1080p60
@@ -98,7 +100,7 @@ ffmpeg -v error -y -i "$t\dez.mp4" -f lavfi -i 'sine=440:d=10' -f lavfi -i 'sine
 ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$env:TG_CORTE\mudo.mp4"
 ffmpeg -v error -y -f lavfi -i 'testsrc=s=2560x1080:r=60:d=5' -f lavfi -i 'sine=880:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac "$env:TG_CORTE\largo.mp4"
 $env:TG_AREA = "$t\area"; New-Item -ItemType Directory -Force "$env:TG_AREA\pasta" | Out-Null; $ws = New-Object -ComObject WScript.Shell
-foreach ($x in @('League of Legends', "$env:TEMP\RiotClientServices.exe", '--launch-product=league_of_legends --launch-patchline=live'), @("Bloco $([char]0xE7)$([char]0xE3)o - Atalho", "$env:WINDIR\System32\notepad.exe", ''), @('Pasta', "$env:TG_AREA\pasta", ''), @('Documento', "$t\l.srt", '')) { $a = $ws.CreateShortcut("$env:TG_AREA\atalho.lnk"); $a.TargetPath = $x[1]; $a.Arguments = $x[2]; $a.Save(); Move-Item "$env:TG_AREA\atalho.lnk" "$env:TG_AREA\$($x[0]).lnk" }
+foreach ($x in @('League of Legends', "$env:TEMP\RiotClientServices.exe", '--launch-product=league_of_legends --launch-patchline=live'), @("Bloco $([char]0xE7)$([char]0xE3)o - Atalho", "$env:WINDIR\System32\notepad.exe", ''), @('Discord', "$env:TEMP\Update.exe", '--processStart Discord.exe'), @('pasta\Uninstall Discord', "$env:TEMP\Update.exe", '--uninstall'), @('Pasta', "$env:TG_AREA\pasta", ''), @('Documento', "$t\l.srt", '')) { $a = $ws.CreateShortcut("$env:TG_AREA\atalho.lnk"); $a.TargetPath = $x[1]; $a.Arguments = $x[2]; $a.Save(); Move-Item "$env:TG_AREA\atalho.lnk" "$env:TG_AREA\$($x[0]).lnk" }
 "[InternetShortcut]`r`nURL=steam://rungameid/1145360" | Set-Content "$env:TG_AREA\Hades.url"; "[InternetShortcut]`r`nURL=https://exemplo.com" | Set-Content "$env:TG_AREA\Site.url"
 $env:TG_DISCORD = '\\.\pipe\tsdisc-'; $dl = "$t\disc.txt"; $dj = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.github/discord.ps1', $dl -PassThru -NoNewWindow
 Espera 'o Discord de mentira esta no ar' { Test-Path $dl } 30

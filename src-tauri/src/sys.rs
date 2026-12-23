@@ -134,10 +134,10 @@ mod imp {
     }
 
     /// Icone de um arquivo, atalho ou programa, em PNG.
-    pub fn file_icon(path: &str) -> Option<String> {
+    pub fn file_icon(path: &str, lado: i32) -> Option<String> {
         unsafe {
             let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
-            let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY).ok()?;
+            let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: lado, cy: lado }, SIIGBF_ICONONLY).ok()?;
             let png = bitmap_png(bmp);
             let _ = DeleteObject(bmp.into());
             Some(format!("data:image/png;base64,{}", super::b64(&png?)))
@@ -159,13 +159,18 @@ mod imp {
         }
     }
 
-    /// Abre um programa ou atalho, na pasta dele.
-    pub fn open_file(path: &str) -> bool {
+    /// O Windows sabe abrir enderecos desse tipo? ("spotify" -> spotify:)
+    pub fn protocolo(p: &str) -> bool {
+        unsafe { RegGetValueW(HKEY_CLASSES_ROOT, &HSTRING::from(p), w!("URL Protocol"), RRF_RT_REG_SZ, None, None, None).is_ok() }
+    }
+
+    /// Abre um programa ou atalho, na pasta dele. `quieto` = minimizado e sem tomar a frente.
+    pub fn open_file(path: &str, quieto: bool) -> bool {
         let d = HSTRING::from(std::path::Path::new(path).parent().map(|x| x.display().to_string()).unwrap_or_default());
         let u = HSTRING::from(path);
         // num atalho, a pasta de trabalho e a que esta escrita nele
         let d = if path.to_lowercase().ends_with(".exe") { PCWSTR(d.as_ptr()) } else { PCWSTR::null() };
-        unsafe { ShellExecuteW(None, w!("open"), &u, PCWSTR::null(), d, SW_SHOWNORMAL).0 as isize > 32 }
+        unsafe { ShellExecuteW(None, w!("open"), &u, PCWSTR::null(), d, if quieto { windows::Win32::UI::WindowsAndMessaging::SW_SHOWMINNOACTIVE } else { SW_SHOWNORMAL }).0 as isize > 32 }
     }
 
     /// Icone do programa aberto, em PNG. So pergunta ao Windows onde esta o arquivo; nao mexe no programa.
@@ -551,8 +556,9 @@ mod imp {
     pub fn protect(d: &[u8], _: bool) -> Option<Vec<u8>> { Some(d.to_vec()) }
     pub fn wait_pid(pid: u32) { for _ in 0..100 { if !std::path::Path::new(&format!("/proc/{pid}/exe")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) } }
     pub fn open(u: &str) -> bool { println!("abrir {u}"); true }
-    pub fn open_file(u: &str) -> bool { println!("abrir arquivo {u}"); true }
-    pub fn file_icon(_: &str) -> Option<String> { proc_icon("") }
+    pub fn protocolo(p: &str) -> bool { p == "spotify" }
+    pub fn open_file(u: &str, q: bool) -> bool { println!("abrir arquivo {u}{}", if q { " quieto" } else { "" }); true }
+    pub fn file_icon(_: &str, _: i32) -> Option<String> { proc_icon("") }
     /// Em teste, o atalho e um texto: programa na primeira linha, argumentos na segunda.
     pub fn atalho(p: &str) -> Option<(String, String)> { let t = std::fs::read_to_string(p).ok()?; let mut l = t.lines().map(String::from); Some((l.next()?, l.next().unwrap_or_default())) }
     pub fn register(_: &str) {}

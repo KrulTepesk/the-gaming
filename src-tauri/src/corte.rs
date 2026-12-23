@@ -29,6 +29,103 @@ pub struct Parte {
     pub ate: f64,
 }
 
+/// O que muda na imagem do corte: em pe, texto e camera lenta. Os tempos sao os do arquivo original.
+#[derive(serde::Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Fx {
+    /// "" = deitado, "corta" = em pe com uma fatia da tela, "inteiro" = em pe com a tela toda e fundo desfocado
+    pub pe: String,
+    /// de onde vem a fatia: 0 = esquerda, 1 = direita
+    pub x: f64,
+    pub texto: String,
+    /// "cima", "meio" ou "baixo"
+    pub lugar: String,
+    /// "todo", "comeco" (3 segundos) ou "lenta"
+    pub quando: String,
+    /// comeco, fim e velocidade (0.5 ou 0.25)
+    pub lenta: Option<(f64, f64, f64)>,
+}
+
+impl Fx {
+    fn tem(&self) -> bool {
+        !self.pe.is_empty() || !self.texto.trim().is_empty() || self.lenta.is_some()
+    }
+    /// A parte lenta dentro do corte, contada do comeco dele.
+    fn trecho(&self, de: f64, dur: f64) -> Option<(f64, f64, f64)> {
+        let (a, b, v) = self.lenta?;
+        let (a, b) = ((a - de).clamp(0.0, dur), (b - de).clamp(0.0, dur));
+        (b - a >= 0.1).then_some((a, b, if v < 0.4 { 0.25 } else { 0.5 }))
+    }
+}
+
+/// O texto no formato de legenda. O mpv desenha com a mesma letra que aparece na previa.
+fn letreiro(fx: &Fx, w: u32, h: u32, total: f64, lento: Option<(f64, f64, f64)>) -> Option<String> {
+    let t = fx.texto.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let t: String = t.chars().take(160).map(|c| match c { '{' => '(', '}' => ')', '\\' => '/', '\r' => ' ', c => c }).collect::<String>().replace('\n', "\\N");
+    let hora = |s: f64| { let c = (s.max(0.0) * 100.0).round() as u64; format!("{}:{:02}:{:02}.{:02}", c / 360_000, c / 6000 % 60, c / 100 % 60, c % 100) };
+    let (de, ate) = match (fx.quando.as_str(), lento) {
+        ("comeco", _) => (0.0, total.min(3.0)),
+        ("lenta", Some((a, b, v))) => (a, a + (b - a) / v),
+        _ => (0.0, total + 1.0),
+    };
+    let m = w.min(h) as f64;
+    let (al, mv) = match fx.lugar.as_str() { "meio" => (5, 0), "baixo" => (2, (h as f64 * if h > w { 0.16 } else { 0.08 }) as u32), _ => (8, (h as f64 * if h > w { 0.12 } else { 0.06 }) as u32) };
+    Some(format!("[Script Info]\nScriptType: v4.00+\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 0\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: T,Anton,{},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,{:.1},{:.1},{al},{ml},{ml},{mv},1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,{},{},T,,0,0,0,,{t}\n",
+        (m * 0.1733) as u32, m * 0.008, m * 0.003, hora(de), hora(ate), ml = (w as f64 * 0.06) as u32))
+}
+
+/// O caminho da imagem e do som, do arquivo ate o video pronto.
+fn receita(fx: &Fx, w: u32, h: u32, q: f64, lento: Option<(f64, f64, f64)>, dur: f64, sons: usize, texto: bool) -> String {
+    let mut g = vec![];
+    let partes: Vec<(f64, f64, f64)> = match lento {
+        Some((a, b, v)) => [(0.0, a, 1.0), (a, b, v), (b, dur + 1.0, 1.0)].into_iter().filter(|p| p.1 - p.0 > 0.04).collect(),
+        None => vec![],
+    };
+    let n = partes.len();
+    let nomes = |c: &str| (0..n).map(|i| format!("[{c}{i}]")).collect::<String>();
+    let mut v0 = "[vid1]".to_string();
+    if n > 0 {
+        g.push(format!("[vid1]split={n}{}", nomes("a")));
+        for (i, (a, b, v)) in partes.iter().enumerate() {
+            g.push(format!("[a{i}]trim={a:.3}:{b:.3},setpts=(PTS-STARTPTS)/{v}[b{i}]"));
+        }
+        g.push(format!("{}concat=n={n}:v=1:a=0[v0]", nomes("b")));
+        v0 = "[v0]".into();
+    }
+    let fim = format!("setsar=1,fps={q:.3}{},format=yuv420p[vo]", if texto { ",ass=filename=texto.ass:fontsdir=." } else { "" });
+    match fx.pe.as_str() {
+        "corta" => g.push(format!("{v0}crop=w='min(iw,ih*9/16)':h=ih:x='(iw-ow)*{:.4}':y=0,scale={w}:{h},{fim}", fx.x.clamp(0.0, 1.0))),
+        "inteiro" => {
+            g.push(format!("{v0}split[g][f]"));
+            g.push(format!("[g]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},scale={}:{},gblur=sigma=8,scale={w}:{h}[g1]", w / 8 * 2, h / 8 * 2));
+            g.push(format!("[f]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2[f1]"));
+            g.push(format!("[g1][f1]overlay=(W-w)/2:(H-h)/2,{fim}"));
+        }
+        _ => g.push(format!("{v0}scale={w}:{h},{fim}")),
+    }
+    if sons > 0 {
+        let mut a0 = "[aid1]".to_string();
+        if sons > 1 {
+            g.push(format!("{}amix=inputs={sons}:normalize=0[m0]", (1..=sons).map(|n| format!("[aid{n}]")).collect::<String>()));
+            a0 = "[m0]".into();
+        }
+        if n > 0 {
+            g.push(format!("{a0}asplit={n}{}", nomes("p")));
+            for (i, (a, b, v)) in partes.iter().enumerate() {
+                let t = if *v < 0.4 { ",atempo=0.5,atempo=0.5" } else if *v < 1.0 { ",atempo=0.5" } else { "" };
+                g.push(format!("[p{i}]atrim={a:.3}:{b:.3},asetpts=PTS-STARTPTS{t}[q{i}]"));
+            }
+            g.push(format!("{}concat=n={n}:v=0:a=1[ao]", nomes("q")));
+        } else {
+            g.push(format!("{a0}anull[ao]"));
+        }
+    }
+    g.join(";")
+}
+
 const FIXO: [&str; 6] = ["--no-config", "--input-terminal=no", "--load-scripts=no", "--ytdl=no", "--no-sub", "--msg-level=all=error,statusline=status"];
 
 /// Roda o mpv e entrega o que ele escreve, pedaco por pedaco. Se `diz` devolver true, ja basta e o mpv e fechado. Devolve se terminou bem e o final do texto.
@@ -94,7 +191,7 @@ fn le_info(t: &str) -> Option<Info> {
     (i.dur > 0.0 && i.w > 0 && i.h > 0).then_some(i)
 }
 
-/// Altura, quadros por segundo e taxa do video (kbps) para caber no limite. Sem limite, taxa 0.
+/// Lado menor da imagem, quadros por segundo e taxa do video (kbps) para caber no limite. Sem limite, taxa 0.
 fn plano(dur: f64, limite: u64, som: bool, h: u32, fps: f64) -> R<(u32, f64, u64)> {
     let fps = if fps < 10.0 { 60.0 } else { fps.min(120.0) };
     if limite == 0 {
@@ -137,7 +234,7 @@ fn edl(l: &[(String, f64, f64)]) -> String {
 }
 
 /// Corta um pedaco ou junta varios num arquivo temporario. `limite` em MB (0 = sem limite). Devolve o arquivo e o tamanho.
-fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para: &AtomicBool, diz: &dyn Fn(i32, bool)) -> R<(PathBuf, u64)> {
+fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: &Fx, para: &AtomicBool, diz: &dyn Fn(i32, bool)) -> R<(PathBuf, u64)> {
     if partes.is_empty() || partes.len() > 60 {
         return Err("Escolha de 1 a 60 clipes.".into());
     }
@@ -154,29 +251,49 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para
         if ate - de < 0.3 {
             return Err("O fim precisa vir depois do começo.".into());
         }
-        if i.h > h {
+        if i.w.min(i.h) > w.min(h) {
             (w, h) = (i.w, i.h);
         }
         fps = fps.max(i.fps);
         sons = sons.max(i.sons);
         l.push((p.path.clone(), de, ate - de));
     }
-    let total: f64 = l.iter().map(|x| x.2).sum();
+    let mut total: f64 = l.iter().map(|x| x.2).sum();
+    let efeito = l.len() == 1 && fx.tem();
+    let lento = if efeito { fx.trecho(l[0].1, total) } else { None };
+    let dur = total;
+    if let Some((a, b, v)) = lento {
+        total += (b - a) * (1.0 / v - 1.0);
+    }
+    if efeito && !fx.pe.is_empty() {
+        // em pe sai sempre no tamanho que TikTok, Shorts e Reels pedem
+        (w, h) = (1080, 1920);
+    }
     let som = sons > 0 && !mudo;
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let t = tmp.join("fazendo.mp4");
     let mut alvo = limite;
     for tentativa in 0..4 {
-        let (ah, q, v) = plano(total, alvo, som, h, fps)?;
+        let (ah, q, v) = plano(total, alvo, som, w.min(h), fps)?;
+        let par = |x: f64| (x / 2.0).round() as u32 * 2;
+        let k = ah as f64 / w.min(h) as f64;
+        let (aw, ah) = (par(w as f64 * k), par(h as f64 * k));
         let mut c = Command::new(mpv);
-        c.args(FIXO).args(["--term-status-msg=<P|${=time-pos}|P>", "--of=mp4", "--ofopts=movflags=+faststart", "--ovc=libx264", "--audio-samplerate=48000", "--audio-channels=stereo"]);
+        c.current_dir(tmp).args(FIXO).args(["--term-status-msg=<P|${=time-pos}|P>", "--of=mp4", "--ofopts=movflags=+faststart", "--ovc=libx264", "--audio-samplerate=48000", "--audio-channels=stereo"]);
         c.arg(format!("--o={}", t.display()));
         c.arg(if v == 0 { "--ovcopts=crf=19,preset=veryfast".to_string() } else { format!("--ovcopts=b={v}k,maxrate={}k,bufsize={}k,preset=medium", v * 3 / 2, v * 2) });
-        let par = |x: u32| x / 2 * 2;
         let ini;
-        if l.len() == 1 {
+        if efeito {
+            ini = 0.0;
+            let t = letreiro(fx, aw, ah, total, lento);
+            if let Some(t) = &t {
+                // a letra vai junto: assim o video sai igual a previa em qualquer PC
+                std::fs::write(tmp.join("texto.ass"), t).and_then(|_| std::fs::write(tmp.join("Anton.ttf"), include_bytes!("../fontes/Anton.ttf"))).map_err(|e| e.to_string())?;
+            }
+            c.arg(format!("--lavfi-complex={}", receita(fx, aw, ah, q, lento, dur, if som { sons } else { 0 }, t.is_some())));
+        } else if l.len() == 1 {
             ini = l[0].1;
-            c.arg(format!("--vf=lavfi=[scale=-2:{},fps={q:.3},format=yuv420p]", par(ah))).arg(format!("--start={:.3}", l[0].1)).arg(format!("--length={total:.3}"));
+            c.arg(format!("--vf=lavfi=[scale={aw}:{ah},fps={q:.3},format=yuv420p]")).arg(format!("--start={:.3}", l[0].1)).arg(format!("--length={total:.3}"));
             if som && sons > 1 {
                 // o NVIDIA App pode gravar o microfone numa faixa separada: junta tudo
                 let f: String = (1..=sons).map(|n| format!("[aid{n}]")).collect();
@@ -185,8 +302,6 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para
         } else {
             ini = 0.0;
             // todos no mesmo tamanho, com barra preta no que tiver outro formato; onde nao tem som, silencio
-            let aw = par((w as f64 * ah as f64 / h as f64).round() as u32);
-            let ah = par(ah);
             c.arg(format!("--vf=lavfi=[scale={aw}:{ah}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={aw}:{ah}:(ow-iw)/2:(oh-ih)/2:eval=frame,setsar=1,fps={q:.3},format=yuv420p]"));
             if som {
                 c.arg("--af=lavfi=[aresample=async=1:first_pts=0]");
@@ -197,7 +312,7 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para
         } else {
             c.arg("--no-audio");
         }
-        c.arg("--").arg(if l.len() == 1 { l[0].0.clone() } else { edl(&l) });
+        c.arg("--").arg(if l.len() == 1 && !efeito { l[0].0.clone() } else { edl(&l) });
         let mut pct = 0;
         let r = roda(c, Some(para), |x| {
             if let Some(n) = x.rsplit("<P|").filter_map(|y| y.split("|P>").next()?.parse::<f64>().ok()).next() {
@@ -228,12 +343,12 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, para
 }
 
 /// Grava, guarda na pasta dos cortes e deixa copiado.
-pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, nome: String, jogo: String) -> R<Value> {
+pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, fx: Fx, nome: String, jogo: String) -> R<Value> {
     let st = app.state::<Arc<Corte>>().inner().clone();
     let _um = st.um.try_lock().map_err(|_| "Já tem um vídeo sendo feito. Espere ele terminar.")?;
     st.para.store(false, Ordering::SeqCst);
     let mpv = player::baixa(app, a)?;
-    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, limite, mudo, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
+    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, limite, mudo, &fx, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
     let d = pasta(app, a).join(limpo(&jogo));
     std::fs::create_dir_all(&d).map_err(|_| "Não consegui criar a pasta dos cortes. O disco está ligado?")?;
     let fica = livre(&d, &limpo(&nome));
@@ -285,6 +400,20 @@ mod tests {
         assert_eq!(edl(&[("é.mp4".into(), 0.0, 1.0)]), "edl://!no_chapters;%6%é.mp4,0.000,1.000");
     }
     #[test]
+    fn efeitos() {
+        let mut f = Fx { pe: "corta".into(), x: 2.0, texto: " a{b}\\c\nd ".into(), lugar: "baixo".into(), quando: "comeco".into(), lenta: Some((5.0, 7.0, 0.5)) };
+        assert_eq!(f.trecho(4.0, 10.0), Some((1.0, 3.0, 0.5)));
+        assert_eq!(f.trecho(6.0, 10.0), Some((0.0, 1.0, 0.5)));
+        assert_eq!(f.trecho(8.0, 10.0), None);
+        let t = letreiro(&f, 1080, 1920, 12.0, None).unwrap();
+        assert!(t.ends_with("0:00:00.00,0:00:03.00,T,,0,0,0,,a(b)/c\\Nd\n"), "{t}");
+        let r = receita(&f, 1080, 1920, 60.0, Some((0.0, 1.0, 0.5)), 5.0, 1, true);
+        assert!(r.contains("split=2") && r.contains("*1.0000") && r.contains("ass=filename=texto.ass") && r.contains("atempo=0.5["), "{r}");
+        f.texto = "  ".into();
+        assert!(letreiro(&f, 1, 1, 1.0, None).is_none());
+        assert!(!Fx::default().tem());
+    }
+    #[test]
     fn info() {
         let i = le_info("lixo\r<I|60.02|1920|1080|60.000|[{\"id\":1,\"type\":\"video\"},{\"type\":\"audio\"},{\"type\":\"audio\"}]|I>\r").unwrap();
         assert_eq!((i.dur, i.w, i.h, i.sons), (60.02, 1920, 1080, 2));
@@ -297,7 +426,8 @@ mod tests {
         let (m, d) = (PathBuf::from(std::env::var("TG_MPV").unwrap()), PathBuf::from(std::env::var("TG_CORTE").unwrap()));
         let v = |n: &str, de: f64, ate: f64| Parte { path: d.join(n).display().to_string(), de, ate };
         let tmp = std::env::temp_dir().join("tsz corte ção");
-        let g = |p: &[Parte], lim: u64, mudo: bool| { let u = std::cell::Cell::new(0); let i = std::time::Instant::now(); let r = grava(&m, &tmp, p, lim, mudo, &AtomicBool::new(false), &|x, _| u.set(x)).unwrap(); let s = sonda(&m, &r.0.display().to_string()).unwrap(); println!("corte {:.1} MB {:.2} s {}x{} {} fps, {} som, foi ate {}%, em {:?}", r.1 as f64 / 1e6, s.dur, s.w, s.h, s.fps, s.sons, u.get(), i.elapsed()); assert!(u.get() > 50, "andamento"); (r.1, s) };
+        let gx = |p: &[Parte], lim: u64, mudo: bool, fx: Fx| { let u = std::cell::Cell::new(0); let i = std::time::Instant::now(); let r = grava(&m, &tmp, p, lim, mudo, &fx, &AtomicBool::new(false), &|x, _| u.set(x)).unwrap(); let s = sonda(&m, &r.0.display().to_string()).unwrap(); println!("corte {:.1} MB {:.2} s {}x{} {} fps, {} som, foi ate {}%, em {:?}", r.1 as f64 / 1e6, s.dur, s.w, s.h, s.fps, s.sons, u.get(), i.elapsed()); assert!(u.get() > 50, "andamento"); (r.1, s) };
+        let g = |p: &[Parte], lim: u64, mudo: bool| gx(p, lim, mudo, Fx::default());
         let (t, s) = g(&[v("um.mp4", 10.0, 0.0)], 20, false);
         assert!(t < 20_000_000 && t > 8_000_000 && (s.dur - 50.0).abs() < 0.2 && s.h == 720 && s.sons == 1);
         let (_, s) = g(&[v("um.mp4", 12.5, 16.0)], 0, false);
@@ -306,7 +436,14 @@ mod tests {
         assert_eq!(g(&[v("um.mp4", 1.0, 4.0)], 20, true).1.sons, 0);
         let (_, s) = g(&[v("mudo.mp4", 0.0, 0.0), v("um.mp4", 1.0, 4.0), v("largo.mp4", 0.0, 0.0)], 20, false);
         assert!((s.dur - 13.0).abs() < 0.3 && s.sons == 1, "{}", s.dur);
-        assert!(grava(&m, &tmp, &[v("nada.mp4", 0.0, 0.0)], 20, false, &AtomicBool::new(false), &|_, _| {}).is_err());
+        let fx = |pe: &str, texto: &str, lenta| Fx { pe: pe.into(), x: 0.8, texto: texto.into(), lugar: "cima".into(), quando: "lenta".into(), lenta };
+        let (_, s) = gx(&[v("um.mp4", 10.0, 15.0)], 50, false, fx("corta", "PENTA: ação, {x}\nlinha 2", Some((12.0, 13.0, 0.5))));
+        assert!((s.dur - 6.0).abs() < 0.2 && (s.w, s.h, s.sons) == (1080, 1920, 1), "{}x{} {}", s.w, s.h, s.dur);
+        let (t, s) = gx(&[v("dois.mp4", 1.0, 4.0)], 2, false, fx("inteiro", "", Some((0.0, 2.0, 0.25))));
+        assert!(t < 2_000_000 && (s.dur - 6.0).abs() < 0.2 && s.h > s.w && s.sons == 1, "{}x{} {}", s.w, s.h, s.dur);
+        let (_, s) = gx(&[v("mudo.mp4", 0.0, 3.0)], 20, false, fx("", "só texto", None));
+        assert!((s.w, s.h, s.sons) == (1280, 720, 0));
+        assert!(grava(&m, &tmp, &[v("nada.mp4", 0.0, 0.0)], 20, false, &Fx::default(), &AtomicBool::new(false), &|_, _| {}).is_err());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

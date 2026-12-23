@@ -73,13 +73,14 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS mal_fila(item INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS ofertas(key TEXT PRIMARY KEY, tipo TEXT NOT NULL, title TEXT NOT NULL, texto TEXT, url TEXT, img TEXT, fim INTEGER, avisado INTEGER NOT NULL DEFAULT 0, ativa INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS videos(path TEXT PRIMARY KEY, item INTEGER, pos REAL NOT NULL DEFAULT 0, dur REAL NOT NULL DEFAULT 0, visto INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS continua(id TEXT PRIMARY KEY, de INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, dados TEXT NOT NULL, estado TEXT NOT NULL, quando INTEGER, dia INTEGER NOT NULL DEFAULT 0, avisar INTEGER NOT NULL DEFAULT 0, ignora INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS clips(key TEXT PRIMARY KEY, nome TEXT, fav INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS achados(path TEXT PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, raiz TEXT NOT NULL, ts INTEGER NOT NULL, novo INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS achados_item ON achados(item);
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
-    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT"), ("local", "TEXT"), ("abre", "TEXT")] {
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT"), ("local", "TEXT"), ("abre", "TEXT"), ("junto", "TEXT")] {
         let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
         if !has {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
@@ -354,6 +355,17 @@ pub fn stats(c: &Connection, from: i64, to: i64) -> Result<Value> {
         "game_music": rows(c, "SELECT i.title AS game, t.artist, COUNT(*) AS plays FROM ouvidas l JOIN tracks t ON t.id=l.track JOIN items i ON i.id=l.game
             WHERE t.hidden=0 AND l.ts>=?1 AND l.ts<?2 AND t.artist<>'' GROUP BY i.id, t.artist ORDER BY plays DESC LIMIT 12", p)?,
         "music": top_music(c, from, to, 5)?,
+    }))
+}
+
+/// Tudo da pagina de um jogo: sessoes das ultimas semanas e as musicas que tocaram nele.
+pub fn jogo(c: &Connection, id: i64) -> Result<Value> {
+    let de = now() - 90 * 86400;
+    Ok(json!({
+        "sessoes": rows(c, "SELECT ts, seconds FROM sessions WHERE item=?1 AND ts>=?2 AND seconds>=60 ORDER BY ts DESC", &[&id, &de])?,
+        "vezes": rows(c, "SELECT COUNT(*) AS n, MAX(ts+seconds) AS ultima FROM sessions WHERE item=?1 AND seconds>=60", &[&id])?[0],
+        "musicas": rows(c, "SELECT t.id, t.title, t.artist, cv.data AS cover, COUNT(*) AS plays FROM ouvidas l JOIN tracks t ON t.id=l.track LEFT JOIN covers cv ON cv.key=t.cover
+            WHERE l.game=?1 AND t.hidden=0 GROUP BY t.id ORDER BY plays DESC, MAX(l.ts) DESC LIMIT 5", &[&id])?,
     }))
 }
 

@@ -187,11 +187,55 @@ pub fn area(dirs: &[PathBuf]) -> Vec<Value> {
             _ => g["exe"] = json!(exe_do_jogo(&s, "")),
         }
         if !v.iter().any(|x| x["title"] == g["title"]) {
-            g["icon"] = json!(sys::file_icon(&s));
+            g["icon"] = json!(sys::file_icon(&s, 256));
             v.push(g);
         }
     }
     v.sort_by_key(|x| x["title"].as_str().unwrap_or("").to_lowercase());
+    v
+}
+
+/// O programa de um atalho comum. O do Discord aponta para o atualizador: "Update.exe --processStart Discord.exe".
+fn exe_do_programa(alvo: &str, args: &str) -> Option<String> {
+    let mut a = args.split([' ', '"', '=']).filter(|x| !x.is_empty());
+    if a.any(|x| x.eq_ignore_ascii_case("--processStart")) {
+        return a.next().map(String::from);
+    }
+    let n = base_name(alvo);
+    n.to_lowercase().ends_with(".exe").then(|| n.to_string())
+}
+
+/// Programas que podem abrir junto com o jogo: os da Area de Trabalho e os do menu Iniciar.
+pub fn programas(area: &[PathBuf], menu: &[PathBuf]) -> Vec<Value> {
+    fn anda(d: &Path, n: usize, v: &mut Vec<PathBuf>) {
+        v.extend(files(d, "lnk"));
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten().filter(|_| n > 0) {
+            if e.path().is_dir() {
+                anda(&e.path(), n - 1, v);
+            }
+        }
+    }
+    let mut l = vec![];
+    area.iter().for_each(|d| anda(d, 0, &mut l));
+    menu.iter().for_each(|d| anda(d, 3, &mut l));
+    let mut v: Vec<Value> = vec![];
+    for p in l {
+        let (s, t) = (p.display().to_string(), titulo_atalho(&p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()));
+        let b = t.to_lowercase();
+        if ["uninstall", "desinstalar", "readme", "leia-me", "website", "manual"].iter().any(|x| b.contains(x)) || v.iter().any(|x| x["nome"].as_str().is_some_and(|y| y.eq_ignore_ascii_case(&t))) {
+            continue;
+        }
+        let Some((alvo, args)) = sys::atalho(&s) else { continue };
+        if !alvo.is_empty() && !alvo.to_lowercase().ends_with(".exe") {
+            continue;
+        }
+        v.push(json!({"nome": t, "path": s, "exe": exe_do_programa(&alvo, &args)}));
+    }
+    // o Spotify da Microsoft Store nao tem atalho comum
+    if !v.iter().any(|x| x["nome"] == "Spotify") && sys::protocolo("spotify") {
+        v.push(json!({"nome": "Spotify", "path": "spotify:", "exe": "Spotify.exe"}));
+    }
+    v.sort_by_key(|x| x["nome"].as_str().unwrap_or("").to_lowercase());
     v
 }
 
@@ -254,6 +298,8 @@ mod tests {
         assert_eq!(e(r"D:\Jogos\Hades\Hades.exe", "").as_deref(), Some("Hades.exe"));
         assert_eq!(e(r"C:\Battle.net\Battle.net Launcher.exe", ""), None);
         assert_eq!(titulo_atalho("Hades - Atalho"), "Hades");
+        assert_eq!(exe_do_programa(r"C:\x\Discord\Update.exe", "--processStart Discord.exe").as_deref(), Some("Discord.exe"));
+        assert_eq!(exe_do_programa(r"C:\x\obs64.exe", "").as_deref(), Some("obs64.exe"));
     }
     /// No Windows: atalhos de verdade, criados em lojas.ps1 na pasta TG_AREA.
     #[cfg(windows)]
@@ -270,7 +316,10 @@ mod tests {
         assert_eq!(a("Bloco ção")["exe"], "notepad.exe");
         assert!(a("Bloco ção")["icon"].as_str().unwrap().len() > 300);
         assert_eq!(a("Hades")["source_id"], "1145360");
-        assert_eq!(v.len(), 3, "site, pasta e documento ficam de fora");
-        assert!(sys::open_file(a("Bloco ção")["path"].as_str().unwrap()));
+        let p = programas(&[], &[PathBuf::from(std::env::var("TG_AREA").unwrap())]);
+        assert!(p.iter().any(|x| x["nome"] == "Discord" && x["exe"] == "Discord.exe") && !p.iter().any(|x| x["nome"] == "Uninstall Discord"), "{p:?}");
+        println!("area programas do menu Iniciar: {}", programas(&[], &[PathBuf::from(std::env::var("ProgramData").unwrap()).join(r"Microsoft\Windows\Start Menu\Programs")]).len());
+        assert_eq!(v.len(), 4, "site, pasta e documento ficam de fora");
+        assert!(sys::open_file(a("Bloco ção")["path"].as_str().unwrap(), false));
     }
 }

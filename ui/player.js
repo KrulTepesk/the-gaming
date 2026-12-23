@@ -55,7 +55,7 @@ const V={
   pause(){$('#bplay').innerHTML=svg(P.pause?'play':'pause');acorda()},
   volume(){$('#vol').value=P.volume;V.mute()},mute(){$('#bvol').innerHTML=svg(P.mute||!P.volume?'mudo':'vol')},
   'chapter-list'(){const d=P.duration;$('#tcap').innerHTML=d?(P['chapter-list']||[]).filter(c=>c.time>1).map(c=>`<i style="left:${c.time/d*100}%"></i>`).join(''):''},
-  duration(){V['chapter-list']();barra();if(painel==='co'){if(!co.mexeu)co.ate=0;marcas();numeros()}},'time-pos':barra,'track-list'(){aplica();if(painel&&painel!=='co')abrePainel(painel)},
+  duration(){V['chapter-list']();barra();if(painel==='co'){if(!co.mexeu)co.ate=0;marcas();numeros()}},'time-pos'(){barra();if(painel==='co')previa()},'track-list'(){aplica();if(painel&&painel!=='co')abrePainel(painel)},
   'paused-for-cache'(){if(carregou)espera(P['paused-for-cache']?'':null)},
   'eof-reached'(){if(P['eof-reached'])acabou();else $('#fim').hidden=true}
 };
@@ -89,20 +89,50 @@ const PN={
 function abrePainel(k){const e=$('#painel'),y=painel===k?e.scrollTop:0;if(painel==='co'&&k!=='co')fechaCorte();painel=k;e.hidden=!k;$$('[data-p]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.p===k));if(k){e.innerHTML=PN[k]();e.scrollTop=y;if(k==='co')abriuCorte();if(k==='ep'&&!y)$('[aria-pressed=true]',e)?.scrollIntoView({block:'center'})}acorda()}
 
 /* ---------- cortar ---------- */
-let co={de:0,ate:0,mexeu:false,nome:'',fez:null,on:false,pct:0,erro:''};
+const FX=()=>({pe:pref.cortePe||'',x:.5,texto:'',lugar:'cima',quando:'todo',lon:false,lde:0,late:0,lv:.5});
+const CO0=()=>({de:0,ate:0,mexeu:false,nome:'',fez:null,on:false,pct:0,erro:'',fx:FX()});
+let co=CO0(),velC=1;
 const TAM=[['20','Discord grátis','Até 20 MB'],['50','Nitro Basic','Até 50 MB'],['0','Boa qualidade','Sem limite de tamanho']];
 const h1=s=>{s=Math.max(0,s||0);return`${hm(s)},${Math.floor(s*10+.001)%10}`};
 const coFim=()=>co.ate||P.duration||0;
 /* sem nome, usa o do clipe; se o clipe tambem nao tem, a hora */
 const coNome=()=>{const n=F.videos[F.idx]?.nome||'',d=new Date();return n&&!/, \d\d:\d\d$/.test(n)?n:`Corte ${d.toLocaleDateString('pt-BR').replace(/\//g,'-')} ${String(d.getHours()).padStart(2,'0')}h${String(d.getMinutes()).padStart(2,'0')}`};
+const PE=[['','Deitado','Como foi gravado'],['corta','Em pé, uma parte da tela','Para TikTok, Shorts e Reels'],['inteiro','Em pé, a tela toda','Com o fundo desfocado em cima e embaixo']];
+const seg3=(k,o,v)=>`<div class="s3">${o.map(([a,t])=>`<button data-fx="${k}" data-v="${a}" aria-pressed="${String(v)===String(a)}">${t}</button>`).join('')}</div>`;
 function corteH(){
-  const q=String(pref.corte??'20'),m=(t,k)=>`<div class="mk"><span>${t}<output id="o${k}"></output></span><button class="b" data-ck="${k}" data-d="-0.1" aria-label="${t}: voltar um pouco">−</button><button class="b" data-ck="${k}" data-d="0.1" aria-label="${t}: avançar um pouco">+</button><button class="b txt" data-cm="${k}">Marcar aqui</button></div>`;
+  const q=String(pref.corte??'20'),x=co.fx,m=(t,k)=>`<div class="mk"><span>${t}<output id="o${k}"></output></span><button class="b" data-ck="${k}" data-d="-0.1" aria-label="${t}: voltar um pouco">−</button><button class="b" data-ck="${k}" data-d="0.1" aria-label="${t}: avançar um pouco">+</button><button class="b txt" data-cm="${k}">Marcar aqui</button></div>`;
   return`<h2>Cortar</h2>${m('Começo','de')}${m('Fim','ate')}<p class="tot" id="ctot"></p>
+  <h2>Câmera lenta</h2>${seg3('lv',[['0','Não'],['0.5','Metade'],['0.25','Um quarto']],x.lon?x.lv:0)}${x.lon?`${m('Lenta de','lde')}${m('Lenta até','late')}`:''}
+  <h2>Formato</h2>${PE.map(([k,t,s])=>op(`data-pe="${k}"`,x.pe===k,t,s)).join('')}${x.pe==='corta'?`<label class="cx"><span>Parte da tela</span><input id="cxr" type="range" min="0" max="1000" value="${Math.round(x.x*1000)}"></label><p class="tot">Ou arraste o quadro em cima do vídeo.</p>`:''}
+  <h2>Texto</h2><textarea id="ctx" rows="2" maxlength="160" placeholder="Escreva algo em cima do vídeo" aria-label="Texto em cima do vídeo">${esc(x.texto)}</textarea><div id="ctxo" ${x.texto.trim()?'':'hidden'}>${seg3('lugar',[['cima','Em cima'],['meio','No meio'],['baixo','Embaixo']],x.lugar)}${seg3('quando',[['todo','O vídeo todo'],['comeco','Só no começo'],...(x.lon?[['lenta','Na lenta']]:[])],x.quando)}</div>
   <h2>Tamanho</h2>${TAM.map(([k,t,s])=>op(`data-ct="${k}"`,q===k,t,s)).join('')}${op('data-cs',pref.corteMudo,'Tirar o som')}
   <input id="cnome" type="text" maxlength="90" placeholder="Nome: ${esc(coNome())}" aria-label="Nome do vídeo" value="${esc(co.nome)}"><div id="cfim"></div>`;
 }
-function numeros(){if(painel!=='co')return;$('#ode').textContent=h1(co.de);$('#oate').textContent=h1(coFim());$('#ctot').textContent=`O vídeo fica com ${n1(Math.round((coFim()-co.de)*10)/10)} segundos.`}
-function marcas(){const d=P.duration||0,e=$('#tcort');e.hidden=painel!=='co'||!d;if(d){e.style.left=co.de/d*100+'%';e.style.width=(coFim()-co.de)/d*100+'%'}}
+/* parte lenta dentro do corte: [de, ate] ou null */
+function lento(){const x=co.fx;if(!x.lon)return null;const a=Math.max(co.de,x.lde),b=Math.min(coFim(),x.late);return b-a>=.1?[a,b]:null}
+const coTotal=()=>{const l=lento();return coFim()-co.de+(l?(l[1]-l[0])*(1/co.fx.lv-1):0)};
+/* mostra em cima do video como vai ficar */
+function previa(){
+  const e=$('#prev'),x=co.fx,on=painel==='co',v=P['video-params']||{},vw=v.dw||v.w||1920,vh=v.dh||v.h||1080;
+  const t=P['time-pos']||0,l=lento(),sp=on&&!co.on&&l&&t>=l[0]&&t<l[1]?x.lv:1;if(sp!==velC){velC=sp;mpv('set_property','speed',sp).catch(()=>{})}
+  if(!on||!x.pe&&!x.texto.trim()){e.hidden=true;e.dataset.k='';return}
+  const k=Math.min(innerWidth/vw,innerHeight/vh),W=vw*k,H=vh*k,X=(innerWidth-W)/2,Y=(innerHeight-H)/2;
+  const ve=x.quando==='todo'||x.quando==='comeco'&&t-co.de<3||x.quando==='lenta'&&(!l||sp!==1),tx=x.texto.trim()&&ve;
+  /* o quadro que vai sair: na tela, ou desenhado ao lado quando e a tela toda em pe */
+  const fw=x.pe==='corta'?Math.min(W,H*9/16):x.pe?Math.min(150,innerWidth/6):W,fh=x.pe==='inteiro'?fw*16/9:H,fx=x.pe==='corta'?X+(W-fw)*x.x:x.pe?Math.max(24,X+24):X,fy=x.pe==='inteiro'?(innerHeight-fh)/2:Y;
+  const key=[x.pe,x.texto,x.lugar,tx,Math.round(fw),Math.round(fx),innerHeight].join('|');if(e.dataset.k===key&&!e.hidden)return;e.dataset.k=key;e.hidden=false;
+  const pe=x.pe!=='',mg={cima:`top:${pe?12:6}%`,meio:'top:50%;transform:translateY(-50%)',baixo:`bottom:${pe?16:8}%`}[x.lugar],m=Math.min(fw,fh);
+  e.innerHTML=`<div class="fat ${x.pe||'nada'}" style="left:${fx}px;top:${fy}px;width:${fw}px;height:${fh}px">${x.pe==='inteiro'?'<i></i>':''}${tx?`<p style="${mg};font-size:${m*.1}px;-webkit-text-stroke-width:${m*.016}px">${esc(x.texto.trim()).replace(/\n/g,'<br>')}</p>`:''}</div>`;
+}
+let arr=null;
+$('#prev').addEventListener('pointerdown',e=>{if(!e.target.closest('.corta'))return;arr={x:e.clientX,v:co.fx.x};$('#prev').setPointerCapture(e.pointerId)});
+$('#prev').addEventListener('pointermove',e=>{if(!arr)return;const v=P['video-params']||{},vw=v.dw||v.w||1920,vh=v.dh||v.h||1080,k=Math.min(innerWidth/vw,innerHeight/vh),s=vw*k-Math.min(vw*k,vh*k*9/16);if(s<1)return;co.fx.x=Math.max(0,Math.min(1,arr.v+(e.clientX-arr.x)/s));if($('#cxr'))$('#cxr').value=co.fx.x*1000;mudou()});
+for(const ev of['pointerup','pointercancel'])$('#prev').addEventListener(ev,()=>arr=null);
+addEventListener('resize',()=>{if(painel==='co')previa()});
+/* mexeu depois de pronto: o resultado antigo nao vale mais */
+function mudou(){co.erro='';if(co.fez){co.fez=null;coBaixo()}previa()}
+function numeros(){if(painel!=='co')return;$('#ode').textContent=h1(co.de);$('#oate').textContent=h1(coFim());if($('#olde')){$('#olde').textContent=h1(co.fx.lde);$('#olate').textContent=h1(co.fx.late)}$('#ctot').textContent=`O vídeo fica com ${n1(Math.round(coTotal()*10)/10)} segundos.`}
+function marcas(){const d=P.duration||0,e=$('#tcort');e.hidden=painel!=='co'||!d;if(d){e.style.left=co.de/d*100+'%';e.style.width=(coFim()-co.de)/d*100+'%'}const z=$('#tlen'),l=lento();z.hidden=e.hidden||!l;if(l){z.style.left=l[0]/d*100+'%';z.style.width=(l[1]-l[0])/d*100+'%'}previa()}
 function coBaixo(){
   const e=$('#cfim');if(!e)return;const f=co.fez;
   e.innerHTML=co.on?`<div class="prog"><i><u style="width:${co.pct}%"></u></i><span>${co.txt||'Começando…'}</span></div><button class="b txt" data-cp>Cancelar</button>`
@@ -110,16 +140,17 @@ function coBaixo(){
 }
 function abriuCorte(){numeros();marcas();coBaixo();laco()}
 function laco(){if(co.mexeu){mpv('set_property','ab-loop-a',co.de).catch(()=>{});mpv('set_property','ab-loop-b',coFim()).catch(()=>{})}}
-function fechaCorte(){for(const k of['ab-loop-a','ab-loop-b'])mpv('set_property',k,'no').catch(()=>{});$('#tcort').hidden=true}
+function fechaCorte(){for(const k of['ab-loop-a','ab-loop-b'])mpv('set_property',k,'no').catch(()=>{});$('#tcort').hidden=$('#tlen').hidden=$('#prev').hidden=true;$('#prev').dataset.k='';if(velC!==1){velC=1;mpv('set_property','speed',1).catch(()=>{})}}
 function marcaC(k,t){
   const d=P.duration||0;t=Math.max(0,Math.min(d,Math.round(t*100)/100));
+  if(k==='lde'||k==='late'){const x=co.fx;if(k==='lde'){x.lde=Math.min(t,d-.2);if(x.late-x.lde<.2)x.late=Math.min(d,x.lde+1)}else{x.late=Math.max(t,.2);if(x.late-x.lde<.2)x.lde=Math.max(0,x.late-1)}co.fez=null;co.erro='';numeros();marcas();coBaixo();return}
   if(k==='de'){co.de=Math.min(t,d-.5);if(coFim()-co.de<.5)co.ate=0}else{co.ate=Math.max(t,.5);if(co.ate-co.de<.5)co.de=0}
   co.mexeu=true;co.fez=null;co.erro='';numeros();marcas();coBaixo();laco();
 }
-const marcaAqui=async k=>{const t=await mpv('get_property','time-pos');marcaC(k,t);flash(k==='de'?'Começo marcado':'Fim marcado')};
+const marcaAqui=async k=>{const t=await mpv('get_property','time-pos');marcaC(k,t);flash({de:'Começo marcado',ate:'Fim marcado',lde:'Lenta daqui',late:'Lenta até aqui'}[k])};
 async function fazCorte(){
-  const v=F.videos[F.idx];co.on=true;co.pct=0;co.txt='';co.erro='';co.fez=null;coBaixo();
-  try{co.fez=await call('corta',{partes:[{path:v.path,de:co.de,ate:co.ate}],limite:+(pref.corte??20),mudo:!!pref.corteMudo,nome:co.nome.trim()||coNome(),jogo:F.titulo&&F.titulo!==v.nome?F.titulo:'Vídeos'})}
+  const v=F.videos[F.idx],x=co.fx,l=lento();co.on=true;co.pct=0;co.txt='';co.erro='';co.fez=null;coBaixo();
+  try{co.fez=await call('corta',{partes:[{path:v.path,de:co.de,ate:co.ate}],limite:+(pref.corte??20),mudo:!!pref.corteMudo,fx:{pe:x.pe,x:x.x,texto:x.texto.trim(),lugar:x.lugar,quando:x.quando==='lenta'&&!l?'todo':x.quando,lenta:l?[l[0],l[1],x.lv]:null},nome:co.nome.trim()||coNome(),jogo:F.titulo&&F.titulo!==v.nome?F.titulo:'Vídeos'})}
   catch(e){co.erro=String(e)==='Cancelado.'?'':String(e)}finally{co.on=false;coBaixo();$('#cfim')?.scrollIntoView({block:'nearest'})}
 }
 async function abreCorte(){if(await call('pl_cortar',{abrir:false})&&F.kind==='clipe')abrePainel('co')}
@@ -147,7 +178,9 @@ document.addEventListener('click',e=>{
     else if(D.junta){if(await call('pl_junta',{legenda:D.junta==='1'}))flash(D.junta==='1'?'Legenda aberta':'Dublagem aberta')}
     else if(D.aj)await soma(D.aj,+D.d);
     else if(D.cm)await marcaAqui(D.cm);
-    else if(D.ck){const t=(D.ck==='de'?co.de:coFim())+ +D.d;marcaC(D.ck,t);await mpv('seek',D.ck==='de'?co.de:Math.max(co.de,coFim()-.05),'absolute+exact')}
+    else if(D.ck){const V={de:()=>co.de,ate:coFim,lde:()=>co.fx.lde,late:()=>co.fx.late}[D.ck];marcaC(D.ck,V()+ +D.d);await mpv('seek',D.ck==='ate'?Math.max(co.de,coFim()-.05):V(),'absolute+exact')}
+    else if(D.pe!=null){co.fx.pe=pref.cortePe=D.pe;guarda();mudou();abrePainel('co')}
+    else if(D.fx){const x=co.fx;if(D.fx==='lv'){const t=P['time-pos']||0;x.lon=D.v!=='0';if(x.lon){x.lv=+D.v;if(!lento()){x.lde=Math.max(co.de,Math.min(t,coFim()-1));x.late=Math.min(coFim(),x.lde+1.5)}}else if(x.quando==='lenta')x.quando='todo'}else x[D.fx]=D.v;mudou();abrePainel('co')}
     else if(D.ct!=null){pref.corte=D.ct;guarda();abrePainel('co')}
     else if('cs'in D){pref.corteMudo=!pref.corteMudo;guarda();abrePainel('co')}
     else if('cj'in D)await fazCorte();else if('cp'in D)await call('corta_para');
@@ -173,7 +206,7 @@ TI.addEventListener('change',()=>{arrasta=false;mpv('seek',posT(TI.value/1000),'
 $('#tl').addEventListener('mousemove',e=>{const r=$('#tl').getBoundingClientRect(),x=(e.clientX-r.left)/r.width,t=posT(x),c=(P['chapter-list']||[]).findLast(c=>c.time<=t)?.title;$('#tt').textContent=hm(t)+(c?' · '+c:'');$('#tt').style.left=Math.max(40,Math.min(r.width-40,x*r.width))+'px'});
 $('#vol').addEventListener('input',e=>{const v=+e.target.value;mpv('set_property','volume',v);if(P.mute)mpv('set_property','mute',false);pref.volume=v;guarda()});$('#vol').addEventListener('change',e=>e.target.blur());
 document.addEventListener('keydown',e=>{
-  if(e.target.matches('input[type=text]')){if(e.key==='Escape')e.target.blur();return}
+  if(e.target.matches('input[type=text],textarea')){if(e.key==='Escape')e.target.blur();return}
   if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('button:focus-visible')&&(e.key===' '||e.key==='Enter'))return;
   const k=e.key.toLowerCase(),M={' ':A.play,k:A.play,arrowleft:()=>pula(-5),arrowright:()=>pula(5),j:A.menos,l:A.mais,o:()=>pula(85),arrowup:()=>volume(5),arrowdown:()=>volume(-5),m:A.mudo,f:A.cheia,enter:A.cheia,i:A.mini,c:()=>gira('sub'),a:()=>gira('audio'),s:A.foto,
     z:()=>soma('sub-delay',-.1).then(()=>flash('Legenda '+atr(P['sub-delay']))),x:()=>soma('sub-delay',.1).then(()=>flash('Legenda '+atr(P['sub-delay']))),',':()=>mpv('frame-back-step'),'.':()=>mpv('frame-step'),
@@ -184,8 +217,8 @@ document.addEventListener('keydown',e=>{
 });
 
 /* ---------- comeco ---------- */
-document.addEventListener('input',e=>{if(e.target.id==='cnome')co.nome=e.target.value});
-async function lefila(){carregou=aplicou=false;if(!co.on)co={de:0,ate:0,mexeu:false,nome:'',fez:null,on:false,pct:0,erro:''};if(painel==='co'){fechaCorte();abrePainel('')}F=await call('pl_estado');$('#fim').hidden=true;topo();if(painel)abrePainel(painel)}
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='cnome')co.nome=t.value;else if(t.id==='ctx'){co.fx.texto=t.value;$('#ctxo').hidden=!t.value.trim();mudou()}else if(t.id==='cxr'){co.fx.x=t.value/1000;mudou()}});
+async function lefila(){carregou=aplicou=false;if(!co.on)co=CO0();if(painel==='co'){fechaCorte();abrePainel('')}F=await call('pl_estado');$('#fim').hidden=true;topo();if(painel)abrePainel(painel)}
 async function comeca(){
   espera('Abrindo…');await lefila();
   try{pref=JSON.parse((await call('settings')).player||'{}')||{}}catch{pref={}}
