@@ -1,18 +1,26 @@
 {
-  "versao": "0.6.2",
-  "titulo": "Avisos com o nome certo",
+  "versao": "0.6.3",
+  "titulo": "Miniaturas dos clipes na hora",
   "itens": [
     {
-      "tipo": "correcao",
-      "texto": "Os avisos do Windows ainda apareciam como The Gaming. Agora aparecem como Tsuzuku, com o ícone novo."
+      "tipo": "melhoria",
+      "texto": "As miniaturas dos clipes ficam guardadas: cada uma é feita uma vez só e depois aparece na hora, mesmo fechando o app."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "O app adianta as miniaturas em segundo plano, com prioridade baixa. Com um jogo aberto, ele espera, a não ser que você abra a aba Clipes."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "As que estão na sua tela são feitas primeiro."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.2/Tsuzuku.exe",
-    "sha256": "0c3996c04b9f9eb01616efa2d8bb05082ed32dac438ef52ff6e07cc9a5217bb5"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.3/Tsuzuku.exe",
+    "sha256": "3c3bacda2a65e43ee8e9925e9c4617dedff86dddd3fcfee44633b76acef95d37"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.2/Tsuzuku-Instalador.exe",
-    "sha256": "30bdb35be449112e57d168093cf51b93d6c78e962b154189436ac8771cb0fb4f"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.3/Tsuzuku-Instalador.exe",
+    "sha256": "1dd329c2ae32ce46af19bc4f5454684dec3921a38f5c7347886dcd4cad74c837"
   }
 }
