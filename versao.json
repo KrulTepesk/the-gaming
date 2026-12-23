@@ -1,50 +1,22 @@
 {
-  "versao": "0.4.0",
-  "titulo": "Marca sozinho, leitor, celular, busca rápida e muito mais",
+  "versao": "0.4.1",
+  "titulo": "Vídeo do YouTube fora das músicas e MyAnimeList na estante",
   "itens": [
     {
-      "tipo": "novo",
-      "texto": "O app percebe o que você está vendo na Crunchyroll ou lendo no navegador e pergunta se quer marcar. Dá para deixar marcando sozinho, em Ajustes."
+      "tipo": "correcao",
+      "texto": "O que toca no navegador não entra mais nas músicas, nem aparece no player. Os vídeos que já tinham entrado saíram da lista e da retrospectiva."
     },
     {
       "tipo": "novo",
-      "texto": "Ler no app: abre o site do mangá ou manhua sem pop-up, rola a página sozinho e salva o capítulo."
+      "texto": "Se você ouve música pelo navegador, ligue Contar o que toca no navegador em Ajustes, e tudo volta."
     },
     {
       "tipo": "novo",
-      "texto": "Busca rápida com Ctrl+Alt+G, por cima de qualquer programa: abre uma obra, um jogo ou marca mais um."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Estante no celular pelo Wi-Fi de casa: leia o QR code em Ajustes."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Página Descobrir: sugestões a partir das suas notas, jogos de graça da Epic e promoções do que está na sua fila."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Metas por semana ou mês, limite de horas de jogo, sequência de dias e conquistas."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Retrospectiva em imagem, para salvar ou colar no Discord."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Seu progresso pode ir para o MyAnimeList. Ligue em Ajustes."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Busca de filmes de cinema, e as horas que você já tinha nos jogos da Steam."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "Até 12 imagens de tema, com troca por dia ou por parte do dia."
+      "texto": "Botão Trazer do MyAnimeList na Estante: escreva só o seu usuário e o catálogo aparece no app. Depois, o que você adicionar ou marcar lá entra aqui sozinho."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.4.0/TheGaming.exe",
-    "sha256": "305260041b7bed75ed0f31f8daaa303405180d2cf1267f058e7867bbd997be05"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.4.1/TheGaming.exe",
+    "sha256": "cb88547cf4d011e542f2f5132055ca762dc6093905566f2b2b0002da708979a6"
   }
 }
