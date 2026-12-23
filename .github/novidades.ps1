@@ -48,8 +48,9 @@ if ($c -match 'VAZOU|ABRIU') { throw 'A pagina de fora mexeu no app' }
 if ($c -notmatch 'ipc=' -or $c -notmatch 'ainda=aqui') { throw 'A pagina nao ficou no lugar' }
 if ([J]::Lista() -match 'Busca r') { throw 'A busca rapida devia ter fechado' }
 
-# reabre com o celular ligado
+# reabre com o celular e a extensao ligados
 $p | Stop-Process -Force; Start-Sleep 3; Remove-Item $aviso
+Banco "INSERT OR REPLACE INTO settings(k,v) VALUES('ext','1')" | Out-Null
 $p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'reabre' { Test-Path $aviso } 120
 $t = Banco "SELECT v FROM settings WHERE k='tel_token'"; Write-Host "codigo do celular criado: $($t.Length -gt 10)"
@@ -59,4 +60,12 @@ if ($sem.StatusCode -ne 401) { throw "Sem codigo devia negar: $($sem.StatusCode)
 $cod = ($(Banco "SELECT v FROM settings WHERE k='tel_token'") | ConvertFrom-Json)[0]
 $e = Invoke-RestMethod http://127.0.0.1:47812/api/estante -Headers @{'X-Codigo' = "$cod" }
 Write-Host "ok: celular le $($e.Count) obras"; if ($e.Count -ne 2) { throw 'Estante errada no celular' }
+# a extensao: a pasta, quem pode falar com o app e o episodio que ela conta
+$x = "$env:TG_DIR\extensao"; if (-not (Test-Path "$x\manifest.json")) { throw 'Nao escreveu a pasta da extensao' }
+if ((Invoke-WebRequest http://127.0.0.1:47814/oi -Method Post -Body '{}' -SkipHttpErrorCheck).StatusCode -ne 403) { throw 'Atendeu quem nao e a extensao' }
+$h = @{Origin = 'chrome-extension://inmbkihgejpnkpcfdedahfmdbkocjalj' }
+Write-Host "ok: a extensao conversa, versao $((Invoke-RestMethod http://127.0.0.1:47814/oi -Method Post -Body '{}' -Headers $h).versao)"
+$v = @{aba = 1; site = 'Crunchyroll'; nome = '86 EIGHTY-SIX'; temp = 1; ep = 9; pos = 100; dur = 1420; tocando = $true } | ConvertTo-Json
+$r = Invoke-RestMethod http://127.0.0.1:47814/estado -Method Post -Body $v -Headers $h; Write-Host "a extensao recebeu: $($r | ConvertTo-Json -Compress -Depth 4)"
+if ($r.achou.num -ne 9) { throw 'Nao achou a obra pela extensao' }
 $p, $site | Stop-Process -Force -ErrorAction SilentlyContinue

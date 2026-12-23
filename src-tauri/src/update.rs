@@ -229,17 +229,18 @@ pub fn run(app: AppHandle) {
     std::thread::spawn(cleanup);
     let mut retry = 15;
     rename_install(&app);
-    let mut falhou = 0;
+    let teste = option_env!("TG_ATUALIZA").is_some_and(|s| !s.is_empty());
+    let (mut falhou, ini) = (0, std::time::Instant::now());
     loop {
         let up = app.state::<Updater>();
-        let sozinho = falhou < 3 && crate::parado(&app);
+        // logo que abre, a janela ainda pode estar a caminho
+        let sozinho = falhou < 3 && ini.elapsed().as_secs() >= if teste { 8 } else { 60 } && crate::parado(&app);
         let ok = up.check(&app, sozinho);
         // na bandeja, sem nada aberto: troca sem incomodar. A trava de 3 evita ficar baixando sem fim
         if sozinho && up.state()["new"].is_object() && crate::parado(&app) {
             falhou += up.install(&app, true).is_err_and(|e| e != ABERTO) as u8;
         }
         // no teste automatico de troca nao tem ninguem para clicar no botao
-        let teste = option_env!("TG_ATUALIZA").is_some_and(|s| !s.is_empty());
         if teste && !app.webview_windows().is_empty() && up.state()["new"].is_object() {
             let _ = up.install(&app, false);
         }

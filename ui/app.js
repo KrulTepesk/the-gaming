@@ -105,6 +105,27 @@ async function temporada(){
   return`<p><button class="lk" data-a="pag" data-v="animes">Animes</button></p><div class="topo" style="margin-top:10px"><h1>Animes da temporada</h1>${chips({m1:temN(-1),p0:temN(0),p1:temN(1)},te.d<0?'m1':te.d?'p1':'p0','ted')}</div>
   ${er?`<p class="erro" style="margin-top:20px">${esc(er)}</p><p style="margin-top:12px"><button class="bt" data-a="pag" data-v="temporada">Tentar de novo</button></p>`:`<div class="filtros">${chips(TIPOS,te.tipo,'tet')}<select id="teo" aria-label="Ordem">${Object.entries({pop:'Mais populares',dia:'Por dia da semana',nota:'Maior nota'}).map(([k,t])=>`<option value="${k}" ${te.ord===k?'selected':''}>${t}</option>`).join('')}</select></div><div id="teg">${temG()}</div>`}`;
 }
+/* ---------- extensao do navegador ---------- */
+let exE=null,exQ='',exV=null,exD=null;
+const NOSITE=s=>`${['Prime Video','Disney+'].includes(s)?'no':'na'} ${esc(s)}`;
+const exNome=x=>`<b>${esc(x.nome)}</b>${x.temp>1&&x.site==='Crunchyroll'?` (temporada ${x.temp})`:''}`;
+async function extJan(){exE=await call('ext_ver');exD_()}
+function exD_(){
+  const e=exE,ok=e.on&&e.vista>0;
+  abre(`${cab('Extensão do navegador')}<div id="exj">${ok?`<p class="feito" style="margin-top:0"><b>A extensão está ligada.</b> ${haQ(e.vista)==='Hoje'?'Ela falou com o app hoje.':`Última vez: ${haQ(e.vista).toLowerCase()}.`} Abra um episódio, e no fim a pergunta aparece em cima do vídeo.</p>`
+    :`<p>Funciona no Chrome, Edge, Brave e Opera. São uns 2 minutos, uma vez só.</p><ol class="passos">
+    <li>Abra uma aba e vá em <code>chrome://extensions</code> <button class="lk" data-a="copia" data-v="chrome://extensions">Copiar</button>. No Edge é <code>edge://extensions</code>.</li>
+    <li>Ligue o <b>Modo do desenvolvedor</b>, no canto da página.</li>
+    <li>Clique em <b>Carregar sem compactação</b>. O nome muda um pouco de um navegador para o outro.</li>
+    <li>Na janela que abrir, cole este endereço, aperte Enter e confirme a pasta:<br><code>${esc(e.pasta)}</code> <button class="lk" data-a="copia" data-v="${esc(e.pasta)}">Copiar</button></li></ol>
+    <p id="exs" class="mute">Esperando a extensão. Quando ela ligar, esta tela muda sozinha.</p>`}
+  ${e.falta.length?`<h2 style="margin-top:26px">Não achei na sua estante</h2><p class="mute" style="margin-bottom:6px">O nome no site é diferente, ou você ainda não adicionou. Escolha uma vez, e o app lembra.</p>${e.falta.map((x,n)=>`<div class="bxs"><div>${exNome(x)}<small class="mute">${esc(x.site)}</small></div><button class="bt p" data-a="exadd" data-n="${n}">Adicionar à estante</button><button class="bt" data-a="exliga" data-n="${n}">É outra da estante</button><button class="lk" data-a="exnao" data-n="${n}">Ignorar</button></div>`).join('')}`:''}
+  <p class="mute" style="margin-top:22px;font-size:14px">A extensão lê só o nome, o episódio e o tempo do vídeo nesses cinco sites, e conta só para o Tsuzuku deste PC. Ela não vê as suas senhas.</p><p style="margin-top:12px"><button class="lk" data-a="extoff">Desligar</button></p></div>`);
+}
+/* escolher na estante a obra com outro nome */
+function exLigaJ(x){exV=x;exQ='';abre(`${cab('Qual é a obra?')}<p>${exNome(x)}, ${NOSITE(x.site)}, é qual destas?</p><input id="exq" type="search" placeholder="Procurar na estante" aria-label="Procurar na estante" style="width:100%;margin-top:14px"><div id="exr"></div>`);exR();$('#exq').focus()}
+function exR(){const e=$('#exr');if(!e)return;const q=semAc(exQ.trim()),v=itens.filter(i=>['anime','serie','filme'].includes(i.kind)&&(!q||semAc(i.title+' '+(i.alt||'')).includes(q))).slice(0,40);
+  e.innerHTML=v.length?`<div class="arl">${v.map(i=>`<div class="k-${i.kind}"><span class="im">${i.cover?`<img src="${esc(i.cover)}" alt="">`:`<span class="semimg">${glifo(i.kind)}</span>`}</span><b title="${esc(i.title)}">${esc(i.title)}</b><button class="bt" data-a="exesta" data-id="${i.id}">É esta</button></div>`).join('')}</div>`:'<p style="margin-top:18px">Nada na estante com esse nome.</p>'}
 /* ---------- ajustes: um assunto por vez, ou a busca em todos ---------- */
 let ajS='aparencia',ajQ='';
 function ajF(){
@@ -237,7 +258,7 @@ async ajustes(){
   <label class="bt ${bgl.length?'':'p'}" style="cursor:pointer">${bgl.length?'Mais uma imagem':'Fazer um tema com uma imagem'}<input type="file" id="ffundo" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
   ${bgl.length?`<div class="linha" style="margin-top:14px;gap:18px"><label class="linha"><input type="checkbox" data-c="comfundo" ${conf.comfundo!=='0'?'checked':''}> Mostrar no fundo</label><label class="linha">Força <input type="range" id="forca" min="10" max="95" value="${+(conf.forca??55)}"></label>${bgl.length>1?`<label class="linha">Trocar <select data-s="fundomodo" style="width:auto">${Object.entries({fixo:'Só quando eu quiser',dia:'Todo dia',hora:'Manhã, tarde, noite e madrugada'}).map(([k,t])=>`<option value="${k}" ${(conf.fundomodo||'fixo')===k?'selected':''}>${t}</option>`).join('')}</select></label>`:''}</div>`:'<p class="mute" style="margin-top:8px;font-size:14px">A imagem vira o fundo e as cores do app saem dela. Também dá para copiar uma imagem e apertar Ctrl+V nesta tela.</p>'}`],
   geral:['Geral',`${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Busca rápida','Abre por cima de qualquer programa, com um atalho do teclado.',`<select id="atalho" style="width:auto">${ATALHOS.map(k=>`<option value="${k}" ${(conf.atalho??'Ctrl+Alt+G')===k?'selected':''}>${k||'Desligada'}</option>`).join('')}</select>`)}<div class="op"><div><b>Estante no celular</b><p>Abre no navegador do celular, no mesmo Wi-Fi, com este PC ligado. Se o Windows perguntar, permita em redes privadas.</p></div><input type="checkbox" id="tel" aria-label="Estante no celular" ${conf.tel==='1'?'checked':''}></div><div id="telqr"></div>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}`],
-  ver:['Assistir e ler',`${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Perguntar a nota de cada episódio','Aparece no fim do episódio. As notas ficam na ficha da obra.',ck('nota_ep',conf.nota_ep!=='0'))}${op('Mostrar no Discord o que eu vejo e leio','O nome, o episódio e a capa aparecem no seu perfil.',conf.discord==='1'?'<button class="bt" data-a="discoff">Desligar</button>':'<button class="bt" data-a="discon">Ligar</button>')}${op('Pasta dos baixados','Liga sozinho os animes, séries, filmes e mangás que você tem no PC.','<button class="bt" data-a="baixados">Abrir</button>')}${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll.','')}`],
+  ver:['Assistir e ler',`${op('Extensão do navegador','Na Netflix, Prime Video, HBO Max, Disney+ e Crunchyroll, o app fica sabendo o episódio certo e pergunta a nota em cima do vídeo.',`<button class="bt ${conf.ext==='1'?'':'p'}" data-a="extj">${conf.ext==='1'?'Abrir':'Instalar'}</button>`)}${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Perguntar a nota de cada episódio','Aparece no fim do episódio. As notas ficam na ficha da obra.',ck('nota_ep',conf.nota_ep!=='0'))}${op('Mostrar no Discord o que eu vejo e leio','O nome, o episódio e a capa aparecem no seu perfil.',conf.discord==='1'?'<button class="bt" data-a="discoff">Desligar</button>':'<button class="bt" data-a="discon">Ligar</button>')}${op('Pasta dos baixados','Liga sozinho os animes, séries, filmes e mangás que você tem no PC.','<button class="bt" data-a="baixados">Abrir</button>')}${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll.','')}`],
   jogos:['Jogos e clipes',`${op('Jogos deste PC','Acha o que está instalado pela Steam, Epic Games e Battle.net.','<button class="bt" data-a="jogospc">Procurar jogos</button>')}${op('Abrir junto mesmo sem usar o Jogar','Os programas que você escolheu na página do jogo abrem também quando o jogo é aberto por fora.',ck('junto_fora',conf.junto_fora!=='0'))}${op('Resumo ao fechar um jogo','Mostra quanto tempo você jogou e quantos clipes gravou.',ck('resumo',conf.resumo!=='0'))}${op('Cortar com a placa NVIDIA','Deixa os cortes bem mais rápidos. Desligue se a imagem sair pior.',ck('placa',conf.placa!=='0'))}`],
   avisos:['Avisos',`${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}${op('Avisar de continuações','Quando anunciarem ou estrear a continuação de um anime ou uma temporada nova de uma série que você terminou.',ck('av_continua',conf.av_continua!=='0'))}${op('Avisar quando chegar um arquivo','Episódio ou capítulo novo na pasta dos baixados.',ck('av_baixado',conf.av_baixado!=='0'))}${op('Avisar de jogos de graça e promoções','Epic Games, e o que está na sua fila na Steam.',ck('ofertas',conf.ofertas!=='0'))}`],
   musicas:['Músicas',`${op('Contar o que toca no navegador','Desligado, vídeos do YouTube e de outros sites não entram nas músicas.',ck('navegador',conf.navegador==='1'))}${conf.navegador==='1'?op('Contar vídeos longos também','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1')):''}
@@ -335,7 +356,9 @@ function malon(){abre(`${cab('Ligar ao MyAnimeList')}<ol class="passos"><li>Abra
 async function ligaMal(f){const b=$('button',f);b.disabled=true;$('#malst').textContent='Esperando você autorizar na aba que abriu no navegador…';
   try{const n=await call('mal_ligar',{cid:f.c.value});conf.mal_nome=n;$('#dlg').close();render();aviso(`Ligado à conta ${n}.`)}catch(e){if($('#malst'))$('#malst').innerHTML=`<span class="erro">${esc(e)}</span>`;b.disabled=false}}
 /* ---------- "marcar o episodio?" ---------- */
-let sg=null,nt=null;
+let sg=null,nt=null,ex=null;const exFora=new Set();
+async function exVe(){exE=await call('ext_ver');ex=exE.falta.find(x=>!exFora.has(x.chave))||null;faixaSug();if($('#dlg').open&&$('#exj'))exD_()}
+const faixaEx=()=>`<div class="up sugf"><span>Você está vendo ${exNome(ex)} ${NOSITE(ex.site)}, e eu não achei na sua estante.</span><button class="ja" data-a="exadd">Adicionar</button><button data-a="exliga">É outra da estante</button><button data-a="exnao">Ignorar</button><button data-a="exdep">Depois</button></div>`;
 /* de 1 a 10; a media vem quando a pergunta e da obra inteira */
 const nts=a=>`<span class="nts">${[1,2,3,4,5,6,7,8,9,10].map(n=>`<button data-a="${a}" data-n="${n}" aria-label="Nota ${n}">${n}</button>`).join('')}</span>`;
 async function daNota(n){
@@ -346,7 +369,7 @@ function faixaNota(){
   const v=nt;return`<div class="up sugf"><span>${v.obra?`Você terminou <b>${esc(v.title)}</b>. Que nota você dá para a obra toda?${v.quantas>1?` A média dos episódios é ${n1(v.media)}.`:''}`:v.kind==='filme'?`Que nota você dá para <b>${esc(v.title)}</b>?`:`Que nota você dá para o episódio ${n1(v.num)} de <b>${esc(v.title)}</b>?`}</span>${nts('nota')}<button data-a="notanao">Agora não</button></div>`;
 }
 function faixaSug(){
-  $('#sug').innerHTML=!sg?nt?faixaNota():'':`<div class="up sugf"><span>${sg.kind==='filme'?`Já viu <b>${esc(sg.title)}</b>? Marcar como visto?`:`Você está ${LER.includes(sg.kind)?'lendo':'vendo'} <b>${esc(sg.title)}</b>. Marcar o ${LER.includes(sg.kind)?'capítulo':'episódio'} ${n1(sg.num)}?`}</span><button class="ja" data-a="sugsim">Marcar</button><button data-a="sugnao">Não</button></div>`;
+  $('#sug').innerHTML=!sg?nt?faixaNota():ex?faixaEx():'':`<div class="up sugf"><span>${sg.kind==='filme'?`Já viu <b>${esc(sg.title)}</b>? Marcar como visto?`:`Você está ${LER.includes(sg.kind)?'lendo':'vendo'} <b>${esc(sg.title)}</b>. Marcar o ${LER.includes(sg.kind)?'capítulo':'episódio'} ${n1(sg.num)}?`}</span><button class="ja" data-a="sugsim">Marcar</button><button data-a="sugnao">Não</button></div>`;
 }
 
 /* ---------- janela de adicionar ---------- */
@@ -646,6 +669,13 @@ async function novidades(){abre(cab('Novidades')+JSON.parse(await call('changelo
 
 /* ---------- acoes ---------- */
 const A={
+  async extj(){if(conf.ext!=='1'){exE=await call('ext_liga',{on:true});conf.ext='1';render()}return extJan()},
+  async extoff(){await call('ext_liga',{on:false});conf.ext='0';$('#dlg').close();render();aviso('Desligada. Para tirar do navegador, remova o Tsuzuku na página de extensões.')},
+  exadd(b){const x=b.dataset.n!=null?exE.falta[b.dataset.n]:ex;exV=x;ad.kind=x.site==='Crunchyroll'?'anime':x.filme?'filme':'serie';ad.q=x.nome;add();return buscar()},
+  exliga:b=>exLigaJ(b.dataset.n!=null?exE.falta[b.dataset.n]:ex),
+  async exesta(b){const x=exV,i=item(b.dataset.id);exV=null;await call('ext_aponta',{chave:x.chave,id:i.id});$('#dlg').close();aviso(`Certo: ${x.nome} é ${i.title}.`)},
+  async exnao(b){const x=b.dataset.n!=null?exE.falta[b.dataset.n]:ex;await call('ext_aponta',{chave:x.chave,id:0})},
+  exdep(){exFora.add(ex.chave);ex=null;faixaSug()},
   ajs(b){ajS=b.dataset.v;marca(b);ajF();$('#main').scrollTop=0},
   async lsabre(b){lsI=b.dataset.id?+b.dataset.id:null;await render();$('#main').scrollTop=0},lsmais:lsJan,
   async lspoe(b){const l=lsL.find(x=>x.id===lsI),id=+b.dataset.id,tem=!l.itens.includes(id);await call('lista_poe',{id:lsI,item:id,tem});tem?l.itens.push(id):l.itens.splice(l.itens.indexOf(id),1);b.setAttribute('aria-pressed',tem);b.textContent=tem?'Está na lista':'Colocar';render()},
@@ -657,7 +687,7 @@ const A={
   nota:b=>daNota(+b.dataset.n),notanao:()=>call('nota_nao'),notasab:()=>notasAb(),ntep(b){const n=+b.dataset.n;ntS=ntS===n?null:n;notasD()},ntfx(b){ntX=+b.dataset.v;ntS=null;notasD()},
   async ntda(b){const i=$('#fic')._i,n=b.dataset.n===''?null:+b.dataset.n,q=ntS;await call('nota_da',{id:i.id,temp:ntT,num:q,nota:n});ntL=await call('notas',{id:i.id});ntS=n===null?null:Array.from({length:ntN(i)},(_,k)=>k+1).find(k=>k>q&&k<=i.progress&&!ntV(k))||null;if(ntS)ntX=Math.floor((ntS-1)/50);notasD()},
   ntmedia(){const m=ntM();if(m==null)return;const e=$('#fic').elements.score;e.value=Math.round(m*2)/2;e.scrollIntoView({block:'center'});aviso('Coloquei a média na nota da obra. Clique em Salvar.')},
-  pag:b=>vai(b.dataset.v),add(b){if(b.dataset.k&&b.dataset.k!==ad.kind){ad.kind=b.dataset.k;ad.q=''}add()},'ad-k':b=>{ad.kind=b.dataset.v;ad.q=$('#bus input').value;add();if(ad.q)buscar()},
+  pag:b=>vai(b.dataset.v),add(b){exV=null;if(b.dataset.k&&b.dataset.k!==ad.kind){ad.kind=b.dataset.k;ad.q=''}add()},'ad-k':b=>{ad.kind=b.dataset.v;ad.q=$('#bus input').value;add();if(ad.q)buscar()},
   fechar:()=>$('#dlg').close(),fecha2:()=>$('#dlg2').close(),
   img(b){const{t,id,q,ar}=b.dataset;trocar({tipo:t,q,artist:ar,tem:!!$('img',b)},async u=>{await call('set_image',{tipo:t,id:+id||0,chave:t==='album'?`${ar}|${q}`:q,url:u});await render()})},
   fimg(){const fo=$('#fic'),i=fo._i;trocar({tipo:i.kind,q:fo.title.value||i.title||'',exe:i.kind==='jogo'&&(fo.exe.value||i.exe),tem:!!i.id&&!!i.cover},async u=>{
@@ -689,8 +719,8 @@ const A={
   jogospc(){ad.kind='jogo';ad.q='';add()},
   async liga(b){const x=ad.res[b.dataset.n],t=igual(x);await call('save_item',{item:{id:t.id,link:t.link||x.link,exe:t.exe||x.exe,cover:t.cover||x.cover||null}});b.disabled=true;b.textContent='Na estante';await loadItens();render();aviso(`${t.title} ligado à ${x.loja}.`)},
   async todos(b){b.disabled=true;let n=0;for(const x of ad.res)if(!igual(x)){const{loja,...y}=x;try{await call('save_item',{item:{...y,status:'quero'}});n++}catch{}}await loadItens();render();jogosPc();aviso(`${pl(n,'jogo entrou','jogos entraram')} na estante.`)},
-  async pega(b){const deB=bxv;const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status='quero';
-    try{const id=await call('save_item',{item:x});b.textContent='Na estante';await loadItens();if(deB){bxv=false;janBaix(await call('baixados_liga',{chave:null,id:null,voltar:false}));render();return aviso(`${x.title} entrou na estante.`)}render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
+  async pega(b){const deB=bxv;const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status=exV?'andamento':'quero';const ev=exV;
+    try{const id=await call('save_item',{item:x});b.textContent='Na estante';if(ev){exV=null;await call('ext_aponta',{chave:ev.chave,id})}await loadItens();if(ev){$('#dlg').close();render();return aviso(`${x.title} entrou na estante. O app já sabe que é ${ev.nome}.`)}if(deB){bxv=false;janBaix(await call('baixados_liga',{chave:null,id:null,voltar:false}));render();return aviso(`${x.title} entrou na estante.`)}render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
   async mais(b){const i=item(b.dataset.id),p=proximo(i);if(!p)return;    await call('bump',{id:i.id,...p});await loadItens();await render();
     aviso(p.status==='completo'?`Terminou ${i.title}.`:`${i.title}: ${onde({...i,...p}).toLowerCase()}`,'Desfazer',()=>tenta(async()=>{await call('desfaz',{id:i.id,ev:null});await loadItens();render()}),...(['anime','serie','filme'].includes(i.kind)&&conf.nota_ep!=='0'?['Dar nota',()=>tenta(()=>call('nota_pede',{id:i.id,temp:p.season,num:p.progress}))]:[]))},
   async ir(b){const i=item(b.dataset.id);if(i.kind!=='jogo')return call('open_url',{url:i.link});await call('jogar',{id:i.id});aviso(`Abrindo ${i.title}…`)},
@@ -782,7 +812,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
   if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
-document.addEventListener('input',e=>{const D=e.target.dataset;if(D.jp)return mexeJ(e.target);if(D.j){jm[D.j]=+e.target.value;if(D.j!=='desde')e.target.nextElementSibling.textContent=e.target.value+'%';return}if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='pgq')pgD();if(e.target.id==='aj-q'){ajQ=e.target.value;ajF()}if(e.target.id==='lsq'){lsQ=e.target.value;lsD()}if(e.target.id==='c-q'){cq=e.target.value;cn=60;desClips()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
+document.addEventListener('input',e=>{const D=e.target.dataset;if(D.jp)return mexeJ(e.target);if(D.j){jm[D.j]=+e.target.value;if(D.j!=='desde')e.target.nextElementSibling.textContent=e.target.value+'%';return}if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='pgq')pgD();if(e.target.id==='aj-q'){ajQ=e.target.value;ajF()}if(e.target.id==='exq'){exQ=e.target.value;exR()}if(e.target.id==='lsq'){lsQ=e.target.value;lsD()}if(e.target.id==='c-q'){cq=e.target.value;cn=60;desClips()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
 document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   if(t.id==='teo'){te.ord=t.value;$('#teg').innerHTML=temG()}
   else if(t.id==='ntt'){ntT=+t.value;ntX=0;ntS=null;notasD()}else if(t.id==='ntx'){ntX=+t.value;ntS=null;notasD()}
@@ -868,10 +898,11 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};await L('ir',()=>tenta(alvo));
   await L('sug',e=>{sg=e.payload;faixaSug()});
   await L('marquei',e=>{const m=e.payload;aviso(m.kind==='filme'?`${m.title}: visto.`:`${m.title}: marquei ${LER.includes(m.kind)?'o cap.':'o ep.'} ${n1(m.num)}.`)});
+  await L('ext_falta',()=>tenta(exVe));await L('ext_oi',()=>tenta(async()=>{if(conf.ext==='1')await exVe()}));
   await L('nota',e=>{nt=e.payload;faixaSug()});
   await L('ficha',e=>{const i=item(e.payload);if(i)ficha(i)});
   await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
-  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state');sg=await call('sug');nt=await call('nota_pend')});
+  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state');sg=await call('sug');nt=await call('nota_pend');if(conf.ext==='1')await exVe()});
   navega();await tenta(render);faixaUp();faixaSug();await tenta(alvo);
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
   call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});

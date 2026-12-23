@@ -1,0 +1,57 @@
+{
+ "manifest_version": 3,
+ "name": "Tsuzuku",
+ "version": "1.0",
+ "description": "Conta para o Tsuzuku, no seu PC, qual episódio você está vendo e pergunta a nota no fim.",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqZb/nCJn/1ahX4OrSVMKctb4IxvAEKTDHmhyTC2iNH1VWr+V2dQREvc+zunl4KeOeJjMCZSoIW68e/91uUKGB+Qu0Hr1cRUVjvQyeDhqayPSh/+toYawSUEs8+VsD6XyUk/ODlW+i1CTXoWyHMgZdwJjXJBICE46CY9UjHHWPUrmbWT8FrVQG4vhVpL32fxc2EhG3sqAvS7rQFf9YkWZ86gq+9nRghkFi5MnGsfronrp9CtQHOhYKqxwDCwiOmdnsMk+o0fEfxkQ0CIg0mFuHmcJnbZgaHCqAs/Z7hlxwy9Z+V4XgbOIk4/KNSr5hXfveT0CfrAvoqhzYGS8IMdLMQIDAQAB",
+ "minimum_chrome_version": "111",
+ "icons": {
+  "32": "i32.png",
+  "128": "i128.png"
+ },
+ "permissions": [
+  "storage"
+ ],
+ "host_permissions": [
+  "http://127.0.0.1/*"
+ ],
+ "background": {
+  "service_worker": "fundo.js"
+ },
+ "action": {
+  "default_popup": "janela.html",
+  "default_icon": {
+   "32": "i32.png"
+  }
+ },
+ "content_scripts": [
+  {
+   "matches": [
+    "*://*.netflix.com/*",
+    "*://*.disneyplus.com/*"
+   ],
+   "js": [
+    "dentro.js"
+   ],
+   "world": "MAIN",
+   "run_at": "document_idle"
+  },
+  {
+   "matches": [
+    "*://*.netflix.com/*",
+    "*://*.primevideo.com/*",
+    "*://*.hbomax.com/*",
+    "*://*.max.com/*",
+    "*://*.disneyplus.com/*",
+    "*://*.crunchyroll.com/*",
+    "*://*.amazon.com/gp/video/*",
+    "*://*.amazon.com.br/gp/video/*"
+   ],
+   "js": [
+    "pagina.js"
+   ],
+   "all_frames": true,
+   "run_at": "document_idle"
+  }
+ ]
+}

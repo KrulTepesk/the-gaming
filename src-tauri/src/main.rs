@@ -5,6 +5,7 @@ mod baixados;
 mod corte;
 mod db;
 mod discord;
+mod ext;
 mod extras;
 mod local;
 mod mal;
@@ -1200,7 +1201,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas','continua_ids') AND k NOT LIKE 'recno|%' AND k NOT LIKE 'serie_vi|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas','continua_ids','ext_alias','ext_falta') AND k NOT LIKE 'recno|%' AND k NOT LIKE 'serie_vi|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -1255,9 +1256,17 @@ fn del_bg(s: State<App>, key: String) -> R<()> {
 
 /// Resposta para "Marcar o episodio 7?".
 fn answer_sug(app: &AppHandle, a: &App, k: &str, sim: bool, nota: Option<f64>) -> R<()> {
+    match marca_sug(app, a, k, sim, nota)? {
+        Some(x) => { pede_nota(app, x); Ok(()) }
+        None => Ok(()),
+    }
+}
+
+/// Marca (ou nao) e, com `nota`, ja guarda ela. Devolve a nota que falta perguntar.
+fn marca_sug(app: &AppHandle, a: &App, k: &str, sim: bool, nota: Option<f64>) -> R<Option<Value>> {
     let v = { let mut g = a.sug.lock().unwrap(); if g.as_ref().is_some_and(|v| v["k"] == k) { g.take() } else { None } };
     let _ = app.emit("sug", Value::Null);
-    let Some(v) = v.filter(|_| sim) else { return Ok(()) };
+    let Some(v) = v.filter(|_| sim) else { return Ok(None) };
     let id = v["id"].as_i64().unwrap_or(0);
     let falta = {
         let c = a.db.lock().unwrap();
@@ -1269,10 +1278,85 @@ fn answer_sug(app: &AppHandle, a: &App, k: &str, sim: bool, nota: Option<f64>) -
     let _ = app.emit("changed", ());
     let _ = app.emit("marquei", v);
     match (nota, falta) {
-        (Some(n), Some(x)) => nota_da(app.clone(), app.state(), id, x["temp"].as_i64().unwrap_or(1), x["num"].as_f64().unwrap_or(0.0), Some(n)).map(|_| ()),
-        (None, Some(x)) => { pede_nota(app, x); Ok(()) }
-        _ => Ok(()),
+        (Some(n), Some(x)) => nota_da(app.clone(), app.state(), id, x["temp"].as_i64().unwrap_or(1), x["num"].as_f64().unwrap_or(0.0), Some(n)).map(|_| None),
+        (_, x) => Ok(x),
     }
+}
+
+/// Pergunta vinda da extensao, com a pagina ainda aberta: devolve o que ela mostra em cima do video.
+/// A mesma pergunta fica no app, para quem preferir responder por la.
+pub fn pergunta_ext(app: &AppHandle, a: &App, p: Value) -> Option<Value> {
+    let mostra = |marcar: bool, k: &Value| json!({"k": k, "titulo": p["title"], "num": p["num"], "filme": p["kind"] == "filme", "marcar": marcar, "nota": p["nota"]});
+    if p["marcar"] == true {
+        *a.sug.lock().unwrap() = Some(p.clone());
+        if db::setting(&a.db.lock().unwrap(), "auto").as_deref() != Some("sozinho") {
+            let _ = app.emit("sug", p.clone());
+            return Some(mostra(true, &p["k"]));
+        }
+        let _ = marca_sug(app, a, p["k"].as_str().unwrap_or(""), true, None);
+        if p["nota"] != true {
+            return None;
+        }
+    }
+    let v = db::falta_nota(&a.db.lock().unwrap(), p["id"].as_i64()?, p["temp"].as_i64(), p["num"].as_f64()?)?;
+    *NOTA.lock().unwrap() = Some(v.clone());
+    let _ = app.emit("nota", v.clone());
+    Some(mostra(false, &v["k"]))
+}
+
+/// A mesma pergunta quando a pagina ja fechou: no app e num aviso do Windows.
+pub fn pergunta(app: &AppHandle, a: &App, p: Value) {
+    if p["marcar"] == true {
+        propoe(app, a, p);
+    } else if let Some(v) = db::falta_nota(&a.db.lock().unwrap(), p["id"].as_i64().unwrap_or(0), p["temp"].as_i64(), p["num"].as_f64().unwrap_or(0.0)) {
+        pede_nota(app, v);
+    }
+}
+
+/// Resposta dada em cima do video. `k` e o codigo da pergunta de marcar ou da nota.
+pub fn responde(app: &AppHandle, a: &App, k: &str, sim: bool, nota: Option<f64>) -> R<()> {
+    if !k.starts_with('n') {
+        marca_sug(app, a, k, sim, nota)?;
+        if nota.is_none() {
+            // "so marcar" ou "nao": nao insiste na nota
+            nota_nao(app.clone());
+        }
+        return Ok(());
+    }
+    // "nOBRA-TEMPORADA-NUMERO": vale mesmo se outra pergunta ja tomou o lugar
+    let mut p = k[1..].splitn(3, '-');
+    let (Some(id), Some(t), Some(n)) = (p.next().and_then(|x| x.parse().ok()), p.next().and_then(|x| x.parse().ok()), p.next().and_then(|x| x.parse().ok())) else { return Err("Pergunta desconhecida.".into()) };
+    if nota.is_some() {
+        nota_da(app.clone(), app.state(), id, t, n, nota).map(|_| ())
+    } else {
+        nota_nao(app.clone());
+        Ok(())
+    }
+}
+
+/* ---------- extensao do navegador ---------- */
+
+#[tauri::command]
+fn ext_ver(app: AppHandle, s: State<App>) -> Value {
+    ext::estado(&app, s.inner())
+}
+/// Liga ou desliga a conversa com a extensao. Ligar tambem escreve a pasta que o navegador carrega.
+#[tauri::command]
+fn ext_liga(app: AppHandle, s: State<App>, on: bool) -> R<Value> {
+    if on {
+        ext::pasta(s.inner())?;
+        ext::liga(&app, s.inner())?;
+    } else {
+        ext::desliga(&app);
+    }
+    db::set_setting(&s.db.lock().unwrap(), "ext", if on { "1" } else { "0" }).map_err(e)?;
+    Ok(ext::estado(&app, s.inner()))
+}
+#[tauri::command]
+fn ext_aponta(app: AppHandle, s: State<App>, chave: String, id: i64) -> R<()> {
+    ext::aponta(&s.db.lock().unwrap(), &chave, id)?;
+    let _ = app.emit("ext_falta", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -1689,6 +1773,32 @@ fn adianta_minis(app: AppHandle, a: App) {
     }
 }
 
+/// Pergunta se marca, na janela principal e num aviso do Windows. No modo sozinho, marca.
+fn propoe(app: &AppHandle, a: &App, v: Value) {
+    let modo = db::setting(&a.db.lock().unwrap(), "auto").unwrap_or("perguntar".into());
+    let (k, n) = (v["k"].as_str().unwrap_or("").to_string(), v["num"].as_f64().unwrap_or(0.0));
+    let t = v["title"].as_str().unwrap_or("").to_string();
+    let o = match v["kind"].as_str() { Some("filme") => "como visto".into(), Some("manga" | "manhua" | "manhwa") => format!("o capítulo {n}"), _ => format!("o episódio {n}") };
+    *a.sug.lock().unwrap() = Some(v.clone());
+    if modo == "sozinho" {
+        let _ = answer_sug(app, a, &k, true, None);
+    } else {
+        let _ = app.emit("sug", v.clone());
+    }
+    if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
+        let com_nota = quer_nota(&a.db.lock().unwrap()) && matches!(v["kind"].as_str(), Some("anime" | "serie" | "filme"));
+        if modo == "sozinho" {
+            // com a nota ligada, o aviso que pergunta a nota ja saiu
+            if !com_nota { sys::toast(&t, &format!("Marquei {o}.")) }
+        } else if com_nota {
+            let b: Vec<(String, String)> = std::iter::once(("Marcar".to_string(), format!("marcar/{k}"))).chain([4, 6, 8, 10].map(|n| (format!("Nota {n}"), format!("marcar/{k}/{n}")))).collect();
+            sys::toast_botoes(&t, &format!("Marcar {o}? Se quiser, já dê a nota."), "abrir", &b, None);
+        } else {
+            sys::toast_with(&t, &format!("Marcar {o}?"), &format!("marcar/{k}"))
+        }
+    }
+}
+
 /// Musica a cada 2 s, jogos a cada 10 s, avisos a cada 1 min, internet a cada 30 min.
 fn watch(app: AppHandle, a: App) {
     sys::init();
@@ -1761,28 +1871,9 @@ fn watch(app: AppHandle, a: App) {
                     w.push(format!("{} {}", s.title, s.artist));
                 }
                 let v = olho.tick(&a.db.lock().unwrap(), now, wd, &w, snap.as_ref().filter(|s| s.playing && tracker::is_browser(&s.app)).map(|s| (s.agora, s.dur)));
-                if let Some(v) = v {
-                    let (k, n) = (v["k"].as_str().unwrap_or("").to_string(), v["num"].as_f64().unwrap_or(0.0));
-                    let t = v["title"].as_str().unwrap_or("").to_string();
-                    let o = match v["kind"].as_str() { Some("filme") => "como visto".into(), Some("manga" | "manhua" | "manhwa") => format!("o capítulo {n}"), _ => format!("o episódio {n}") };
-                    *a.sug.lock().unwrap() = Some(v.clone());
-                    if modo == "sozinho" {
-                        let _ = answer_sug(&app, &a, &k, true, None);
-                    } else {
-                        let _ = app.emit("sug", v.clone());
-                    }
-                    if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
-                        let com_nota = quer_nota(&a.db.lock().unwrap()) && matches!(v["kind"].as_str(), Some("anime" | "serie" | "filme"));
-                        if modo == "sozinho" {
-                            // com a nota ligada, o aviso que pergunta a nota ja saiu
-                            if !com_nota { sys::toast(&t, &format!("Marquei {o}.")) }
-                        } else if com_nota {
-                            let b: Vec<(String, String)> = std::iter::once(("Marcar".to_string(), format!("marcar/{k}"))).chain([4, 6, 8, 10].map(|n| (format!("Nota {n}"), format!("marcar/{k}/{n}")))).collect();
-                            sys::toast_botoes(&t, &format!("Marcar {o}? Se quiser, já dê a nota."), "abrir", &b, None);
-                        } else {
-                            sys::toast_with(&t, &format!("Marcar {o}?"), &format!("marcar/{k}"))
-                        }
-                    }
+                // com a extensao vendo o video, quem pergunta e ela
+                if let Some(v) = v.filter(|v| !(ext::viva(&app) && matches!(v["kind"].as_str(), Some("anime" | "serie" | "filme")))) {
+                    propoe(&app, &a, v);
                 }
             }
         }
@@ -1884,7 +1975,7 @@ fn main() {
         }).build())
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
-            desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
+            ext_ver, ext_liga, ext_aponta, desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
             escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
@@ -1927,6 +2018,7 @@ fn main() {
             app.manage(a.clone());
             app.manage(update::Updater::default());
             app.manage(phone::Phone::default());
+            app.manage(ext::Ext::default());
             app.manage(reader::Reader::default());
             app.manage(player::Player::default());
             app.manage(local::Manga::default());
@@ -1939,6 +2031,9 @@ fn main() {
             let _ = set_hotkey(app.handle(), &k);
             if tel {
                 let _ = phone::start(app.handle(), &a, &app.state::<phone::Phone>());
+            }
+            if db::setting(&a.db.lock().unwrap(), "ext").as_deref() == Some("1") {
+                let _ = ext::pasta(&a).and_then(|_| ext::liga(app.handle(), &a));
             }
             let up = app.handle().clone();
             std::thread::spawn(move || update::run(up));

@@ -1,5 +1,15 @@
 [
   {
+    "versao": "0.11.0",
+    "data": "2026-12-23",
+    "titulo": "Extensão para Netflix, Prime, HBO, Disney+ e Crunchyroll",
+    "itens": [
+      {"tipo": "novo", "texto": "Extensão do navegador: o app sabe o episódio certo que você está vendo na Netflix, Prime Video, HBO Max, Disney+ e Crunchyroll, e no fim pergunta a nota em cima do vídeo, até em tela cheia. A nota já marca o episódio. Instale em Ajustes, Assistir e ler."},
+      {"tipo": "novo", "texto": "Se o nome no site for diferente do da sua estante, como Round 6 e Squid Game, o app pergunta qual é uma vez e lembra."},
+      {"tipo": "novo", "texto": "Com a extensão, o status no Discord também mostra o que você vê nesses sites."}
+    ]
+  },
+  {
     "versao": "0.10.0",
     "data": "2026-12-23",
     "titulo": "Nota de cada episódio, pular abertura e listas",
