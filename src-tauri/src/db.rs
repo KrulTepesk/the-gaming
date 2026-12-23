@@ -3,8 +3,8 @@ use rusqlite::{params, types::ValueRef, Connection, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const TABLES: [&str; 10] = [
-    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "metas", "settings",
+pub const TABLES: [&str; 11] = [
+    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "metas", "settings", "clips",
 ];
 
 pub fn now() -> i64 {
@@ -73,15 +73,20 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS mal_fila(item INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS ofertas(key TEXT PRIMARY KEY, tipo TEXT NOT NULL, title TEXT NOT NULL, texto TEXT, url TEXT, img TEXT, fim INTEGER, avisado INTEGER NOT NULL DEFAULT 0, ativa INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS videos(path TEXT PRIMARY KEY, item INTEGER, pos REAL NOT NULL DEFAULT 0, dur REAL NOT NULL DEFAULT 0, visto INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS clips(key TEXT PRIMARY KEY, nome TEXT, fav INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS achados(path TEXT PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, raiz TEXT NOT NULL, ts INTEGER NOT NULL, novo INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS achados_item ON achados(item);
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
-    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT"), ("local", "TEXT")] {
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT"), ("local", "TEXT"), ("abre", "TEXT")] {
         let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
         if !has {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
         }
     }
+    // ate a 0.6.3, salvar a ficha punha https:// na frente do link da Epic e da Battle.net
+    c.execute("UPDATE items SET link=substr(link,9) WHERE link LIKE 'https://com.epicgames.launcher://%' OR link LIKE 'https://battlenet://%'", [])?;
     // o que conta como musica: o navegador so entra se a pessoa ligar em Ajustes
     c.execute_batch(&format!(
         "DROP VIEW IF EXISTS temp.ouvidas;

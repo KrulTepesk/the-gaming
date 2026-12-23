@@ -133,6 +133,41 @@ mod imp {
         v
     }
 
+    /// Icone de um arquivo, atalho ou programa, em PNG.
+    pub fn file_icon(path: &str) -> Option<String> {
+        unsafe {
+            let f: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+            let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 256, cy: 256 }, SIIGBF_ICONONLY).ok()?;
+            let png = bitmap_png(bmp);
+            let _ = DeleteObject(bmp.into());
+            Some(format!("data:image/png;base64,{}", super::b64(&png?)))
+        }
+    }
+
+    /// Para onde um atalho do Windows aponta: (programa, argumentos).
+    pub fn atalho(path: &str) -> Option<(String, String)> {
+        use windows::Win32::System::Com::{CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ};
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+        unsafe {
+            let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+            l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(path), STGM_READ).ok()?;
+            let (mut p, mut a) = ([0u16; 1024], [0u16; 1024]);
+            let _ = l.GetPath(&mut p, std::ptr::null_mut(), 0);
+            let _ = l.GetArguments(&mut a);
+            let t = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
+            Some((t(&p), t(&a)))
+        }
+    }
+
+    /// Abre um programa ou atalho, na pasta dele.
+    pub fn open_file(path: &str) -> bool {
+        let d = HSTRING::from(std::path::Path::new(path).parent().map(|x| x.display().to_string()).unwrap_or_default());
+        let u = HSTRING::from(path);
+        // num atalho, a pasta de trabalho e a que esta escrita nele
+        let d = if path.to_lowercase().ends_with(".exe") { PCWSTR(d.as_ptr()) } else { PCWSTR::null() };
+        unsafe { ShellExecuteW(None, w!("open"), &u, PCWSTR::null(), d, SW_SHOWNORMAL).0 as isize > 32 }
+    }
+
     /// Icone do programa aberto, em PNG. So pergunta ao Windows onde esta o arquivo; nao mexe no programa.
     pub fn proc_icon(exe: &str) -> Option<String> {
         let names: Vec<String> = exe.split(',').map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect();
@@ -216,6 +251,33 @@ mod imp {
             let _ = DeleteObject(bmp.into());
             r
         }
+    }
+
+    /// Manda para a Lixeira. Se o disco nao tem Lixeira, nao apaga nada: apagar de vez nunca acontece sozinho.
+    pub fn lixeira(l: &[String]) -> Result<(), String> {
+        use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        use windows::Win32::UI::Shell::*;
+        init();
+        for p in l {
+            let raiz = HSTRING::from(p.chars().take(3).collect::<String>());
+            // 3 = disco interno ou HD externo; pendrive e rede apagam direto
+            if p.as_bytes().get(1) != Some(&b':') || unsafe { GetDriveTypeW(&raiz) } != 3 {
+                return Err("Esse disco não tem Lixeira, então não apaguei nada. Use Mostrar na pasta e apague por lá.".into());
+            }
+        }
+        let f = || -> windows::core::Result<()> {
+            unsafe {
+                let o: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
+                o.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOFX_RECYCLEONDELETE)?;
+                for p in l {
+                    let i: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(p.as_str()), None)?;
+                    o.DeleteItem(&i, None)?;
+                }
+                o.PerformOperations()
+            }
+        };
+        f().map_err(|_| "O Windows não deixou mandar para a Lixeira. Veja se algum clipe está aberto em outro programa.".to_string())
     }
 
     /// Duracao do video, em segundos, pelas propriedades do Windows.
@@ -420,15 +482,18 @@ mod imp {
 
     /// `acao` = "marcar/CODIGO" poe o botao Marcar no aviso.
     pub fn toast_with(title: &str, body: &str, acao: &str) {
+        if acao.is_empty() { toast_botao(title, body, "abrir", None) } else { toast_botao(title, body, "abrir", Some(("Marcar", acao))) }
+    }
+
+    /// `clique` = o que abre ao clicar no aviso; `botao` = (texto, o que faz).
+    pub fn toast_botao(title: &str, body: &str, clique: &str, botao: Option<(&str, &str)>) {
         let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
-        let bt = if acao.is_empty() { String::new() } else {
-            format!("<actions><action content=\"Marcar\" activationType=\"protocol\" arguments=\"the-gaming:{0}\"/><action content=\"Não\" activationType=\"system\" arguments=\"dismiss\"/></actions>", x(acao))
-        };
+        let bt = botao.map(|(t, a)| format!("<actions><action content=\"{}\" activationType=\"protocol\" arguments=\"the-gaming:{}\"/><action content=\"{}\" activationType=\"system\" arguments=\"dismiss\"/></actions>", x(t), x(a), if t == "Marcar" { "Não" } else { "Agora não" })).unwrap_or_default();
         let f = || -> windows::core::Result<()> {
             let d = XmlDocument::new()?;
             d.LoadXml(&HSTRING::from(format!(
-                "<toast activationType=\"protocol\" launch=\"the-gaming:abrir\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{bt}</toast>",
-                x(title), x(body)
+                "<toast activationType=\"protocol\" launch=\"the-gaming:{}\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{bt}</toast>",
+                x(clique), x(title), x(body)
             )))?;
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AVISOS))?.Show(&ToastNotification::CreateToastNotification(&d)?)
         };
@@ -474,7 +539,7 @@ mod imp {
     }
     pub fn cover() -> Option<String> { None }
     pub fn media_cmd(_: &str, _: &str) -> bool { false }
-    pub fn procs() -> Vec<String> { vec!["League of Legends.exe".into(), "chrome.exe".into(), "svchost.exe".into()] }
+    pub fn procs() -> Vec<String> { if let Some(t) = std::env::var("TG_PROCS").ok().and_then(|p| std::fs::read_to_string(p).ok()) { return t.lines().map(String::from).collect() } vec!["League of Legends.exe".into(), "chrome.exe".into(), "svchost.exe".into()] }
     pub fn proc_icon(_: &str) -> Option<String> { Some("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==".into()) }
     pub fn installed_apps() -> Vec<(String, String)> {
         let u = |i: &str| format!("\"C:\\x\\Blizzard Uninstaller.exe\" --lang=ptBR --uid={i} --displayname=\"x\"");
@@ -486,9 +551,20 @@ mod imp {
     pub fn protect(d: &[u8], _: bool) -> Option<Vec<u8>> { Some(d.to_vec()) }
     pub fn wait_pid(pid: u32) { for _ in 0..100 { if !std::path::Path::new(&format!("/proc/{pid}/exe")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) } }
     pub fn open(u: &str) -> bool { println!("abrir {u}"); true }
+    pub fn open_file(u: &str) -> bool { println!("abrir arquivo {u}"); true }
+    pub fn file_icon(_: &str) -> Option<String> { proc_icon("") }
+    /// Em teste, o atalho e um texto: programa na primeira linha, argumentos na segunda.
+    pub fn atalho(p: &str) -> Option<(String, String)> { let t = std::fs::read_to_string(p).ok()?; let mut l = t.lines().map(String::from); Some((l.next()?, l.next().unwrap_or_default())) }
     pub fn register(_: &str) {}
     pub fn toast(t: &str, b: &str) { println!("aviso: {t} | {b}") }
     pub fn toast_with(t: &str, b: &str, a: &str) { println!("aviso: {t} | {b} | {a}") }
+    pub fn toast_botao(t: &str, b: &str, c: &str, x: Option<(&str, &str)>) { println!("aviso: {t} | {b} | {c} | {x:?}") }
+    pub fn lixeira(l: &[String]) -> Result<(), String> {
+        let d = std::path::PathBuf::from(std::env::var("TG_LIXEIRA").map_err(|_| "Sem Lixeira.")?);
+        let _ = std::fs::create_dir_all(&d);
+        for p in l { let _ = std::fs::rename(p, d.join(std::path::Path::new(p).file_name().unwrap_or_default())); }
+        Ok(())
+    }
     pub fn autostart_get() -> bool { false }
     pub fn autostart_set(_: bool) -> bool { true }
 }
@@ -520,4 +596,17 @@ fn segredo_volta() {
     if cfg!(windows) {
         assert!(!String::from_utf8_lossy(&g).contains("segredo"));
     }
+}
+
+/// No Windows: o arquivo sai da pasta e aparece na Lixeira (video.ps1 confere).
+#[cfg(all(test, windows))]
+#[test]
+#[ignore]
+fn lixeira_de_verdade() {
+    let p = std::env::temp_dir().join("tsuzuku lixeira ção.mp4");
+    std::fs::write(&p, b"x").unwrap();
+    lixeira(&[p.display().to_string()]).unwrap();
+    assert!(!p.exists());
+    assert!(lixeira(&["\\\\servidor\\pasta\\x.mp4".into()]).is_err());
+    println!("lixeira ok");
 }

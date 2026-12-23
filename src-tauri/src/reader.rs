@@ -73,6 +73,11 @@ pub fn open(app: &AppHandle, a: &App, id: i64) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Obra e capitulo abertos agora.
+pub fn lendo(app: &AppHandle) -> Option<(i64, Option<f64>)> {
+    app.state::<Reader>().0.lock().unwrap().as_ref().map(|o| (o.item, o.chapter))
+}
+
 /// Chamado a cada poucos segundos: depois de 30 s num capitulo, salva.
 pub fn tick(app: &AppHandle, a: &App, dt: f64) {
     let Some(w) = app.get_webview_window("leitor") else { return };

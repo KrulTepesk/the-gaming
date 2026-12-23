@@ -8,12 +8,18 @@ const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
 const item=id=>itens.find(x=>x.id===+id);
 const loadItens=async()=>{itens=await call('items')};
 
+const abrivel=i=>i.link||i.abre;
 function livro(i){
   const b=i.kind==='jogo'?`<button data-a="ir" data-id="${i.id}" aria-label="Jogar ${esc(i.title)}" title="Jogar"><svg viewBox="0 0 16 16"><path d="M3 1l11 7-11 7z"/></svg></button>`
     :proximo(i)?`<button data-a="mais" data-id="${i.id}" aria-label="Mais um em ${esc(i.title)}" title="Marcar mais um">+</button>`:'';
   return`<article class="livro k-${i.kind}"><div class="capabox"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button>
-  <div class="obi"><div><b class="num">${esc(onde(i))}</b><small>${esc(extra(i))}</small></div>${i.kind==='jogo'&&!i.link?'':b}</div></div>
+  <div class="obi"><div><b class="num">${esc(onde(i))}</b><small>${esc(extra(i))}</small></div>${i.kind==='jogo'&&!abrivel(i)?'':b}</div></div>
   <button class="tit" data-a="ficha" data-id="${i.id}" tabindex="-1">${esc(i.title)}</button></article>`;
+}
+/* o que esta baixado: o botao abre direto no player ou no leitor */
+function livroPc(p){
+  const i=item(p.id);if(!i)return'';const t=read(i)?'Cap.':'Ep.',nv=p.chegou>seg()-172800;
+  return`<article class="livro k-${i.kind}"><div class="capabox"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div class="obi"><div><b class="num">${i.kind==='filme'?'Filme':p.num!=null?`${i.kind==='serie'&&p.temp?`T${p.temp} · `:''}${t} ${n1(p.num)}`:'No PC'}</b><small>${nv?'Chegou agora':p.n>1?`${n1(p.n)} no PC`:'No PC'}</small></div><button data-a="tocar" data-id="${i.id}" data-v="${esc(p.path)}" aria-label="${read(i)?'Ler':'Assistir'} ${esc(i.title)}" title="${read(i)?'Ler':'Assistir'}"><svg viewBox="0 0 16 16"><path d="M3 1l11 7-11 7z"/></svg></button></div></div><button class="tit" data-a="ficha" data-id="${i.id}" tabindex="-1">${esc(i.title)}</button></article>`;
 }
 const chips=(o,v,a)=>`<div class="chips">${Object.entries(o).map(([k,t])=>`<button data-a="${a}" data-v="${k}" aria-pressed="${String(k)===String(v)}">${t}</button>`).join('')}</div>`;
 
@@ -26,8 +32,8 @@ function aba(a){
   const l=daAba(a),n=k=>l.filter(i=>i.status===k).length,ts=ABA.mangas.filter(k=>itens.some(i=>i.kind===k));
   if(l.length&&(f.st[a]==null||f.st[a]&&!n(f.st[a])))f.st[a]=n('andamento')?'andamento':'';
   const cs=Object.fromEntries([...Object.entries(ST).filter(([k])=>n(k)).map(([k,t])=>[k,`${STA[a][k]||t} <span class="num">${n1(n(k))}</span>`]),['',`Todos <span class="num">${n1(l.length)}</span>`].map((x,i)=>i&&a==='series'?x.replace('Todos','Todas'):x)]);
-  const mal=a==='animes'||a==='mangas'?`<button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button>`:'',vz=!itens.some(i=>ABA[a].includes(i.kind));
-  return`<div class="topo"><h1>${PAG[a]}</h1><div class="linha">${mal}<button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div></div>
+  const bxb=a==='jogos'?'<button class="bt" data-a="area">Da Área de Trabalho</button>':'<button class="bt" data-a="baixados">Pasta dos baixados</button>',mal=a==='animes'||a==='mangas'?`<button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button>`:'',vz=!itens.some(i=>ABA[a].includes(i.kind));
+  return`<div class="topo"><h1>${PAG[a]}</h1><div class="linha">${bxb}${mal}<button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div></div>
   ${vz?`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${{animes:'Nenhum anime ainda',series:'Nenhuma série ainda',filmes:'Nenhum filme ainda',mangas:'Nenhum mangá ainda',jogos:'Nenhum jogo ainda'}[a]}</h2><p>${{animes:'Adicione o que você está vendo ou traga a sua lista do MyAnimeList.',series:'Adicione uma série e o app avisa quando sair episódio.',filmes:'Adicione um filme para ver depois ou para guardar os que já viu.',mangas:'Mangás, manhuas e manhwas ficam aqui. Adicione um ou traga a sua lista do MyAnimeList.',jogos:'Adicione um jogo e o app conta as horas sozinho. Os instalados no PC aparecem na busca.'}[a]}</p><button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div>`
   :`<div class="filtros">${chips(cs,f.st[a],'f-st')}</div><div class="filtros seg">${a==='mangas'&&ts.length>1?chips({'':'Todos',...Object.fromEntries(ts.map(k=>[k,KINDS[k]]))},f.kind,'f-kind'):''}<input id="f-q" type="search" placeholder="Procurar em ${PAG[a]}" aria-label="Procurar em ${PAG[a]}" value="${esc(f.q)}">
   <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',...(a==='filmes'||a==='jogos'?{}:{novos:'Mais novidades'}),...(a==='jogos'?{horas:'Mais horas'}:{}),nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select></div><div id="grade">${grade()}</div>`}`;
@@ -36,7 +42,7 @@ function aba(a){
 const V={
 async hoje(){
   const d0=new Date();d0.setHours(0,0,0,0);const dias=[...Array(8)].map((_,n)=>{const d=new Date(d0);d.setDate(d.getDate()+n);return d});
-  const [ag,tk,of]=await Promise.all([call('agenda',{from:dias[0]/1000,to:dias[7]/1000}),call('tasks'),call('ofertas')]),gr=of.filter(o=>o.tipo==='gratis');
+  const [ag,tk,of,pr,cf_]=await Promise.all([call('agenda',{from:dias[0]/1000,to:dias[7]/1000}),call('tasks'),call('ofertas'),call('prontos'),call('settings')]),ss=JSON.parse(cf_.sessao||'null'),gr=of.filter(o=>o.tipo==='gratis');
   const and=itens.filter(i=>i.status==='andamento').sort((a,b)=>(faltam(b)>0)-(faltam(a)>0)||b.updated-a.updated).slice(0,14);
   const pend=tk.filter(t=>t.done*1000<+periodo(t.period,hora(),diaS()));
   const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
@@ -46,6 +52,8 @@ async hoje(){
   return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
   ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
   ${gr.length?`<p style="margin-top:${pend.length?4:10}px"><button class="lk" data-a="pag" data-v="descobrir">${esc(gr[0].title)} de graça na Epic Games, até ${quando(gr[0].fim)}</button></p>`:''}
+  ${ss?.clipes&&ss.fim>seg()-43200?`<p style="margin-top:${pend.length||gr.length?4:10}px"><button class="lk" data-a="sessao">${pl(ss.clipes,'clipe novo','clipes novos')} de ${esc(ss.titulo)}, da última sessão</button></p>`:''}
+  ${pr.length?`<h2>Baixado para ver</h2><div class="fila">${pr.map(livroPc).join('')}</div>`:''}
   <h2>Continuar</h2>${and.length?`<div class="fila">${and.map(livro).join('')}</div>`:'<p class="mute">Nada em andamento. Abra algo da estante e marque o primeiro episódio ou capítulo.</p>'}
   ${semana(dias,ag)}
   <section class="sorteio"><div><h2>O que eu faço agora?</h2>${chips({20:'20 min',40:'40 min',60:'1 hora',120:'2 horas ou mais'},so.t,'so-t')}
@@ -66,18 +74,14 @@ async descobrir(){
   :`<p class="mute" style="margin-top:14px">${recL.length?'Nada desse tipo agora.':'Dê nota 7 ou mais aos animes e mangás que você gostou. As sugestões saem deles.'}</p>`}`;
 },
 async clipes(){
-  cl=await call('clipes');const tot=cl.clipes.length,por=new Map();
-  cl.clipes.forEach((c,n)=>{if(cf&&c.fonte!==cf)return;if(!por.has(c.jogo))por.set(c.jogo,[]);por.get(c.jogo).push([c,n])});
-  if(cj&&!por.has(cj)&&!cl.clipes.some(c=>c.jogo===cj))cj='';
-  const fs=cl.fontes.filter(x=>cl.clipes.some(c=>c.fonte===x.id)),cb=`<div class="linha"><button class="bt" data-a="pastas">Pastas</button><button class="bt" data-a="abrevideo">Abrir um vídeo</button></div>`;
-  const fc=fs.length>1?chips({'':'Todos',...Object.fromEntries(fs.map(x=>[x.id,esc(x.nome)]))},cf,'cf'):'';
-  const arte=g=>{const i=itens.find(x=>x.kind==='jogo'&&x.title===g);return i?mini(i,'jogo'):`<span class="im"><span class="semimg">${glifo('jogo')}</span></span>`};
-  if(cj){const l=por.get(cj)||[];return`<p><button class="lk" data-a="cj" data-v="">Todos os jogos</button></p><div class="topo" style="margin-top:10px"><h1>${esc(cj)}</h1>${cb}</div><div class="filtros"><span class="mute">${pl(l.length,'clipe','clipes')}</span>${fc}<button class="lk" data-a="cjnome">Mudar o nome da sessão</button></div>
-    ${l.length?`<div class="clips">${l.slice(0,cn).map(x=>clip(...x)).join('')}</div>${l.length>cn?'<p style="margin-top:22px"><button class="bt" data-a="cmais">Mostrar mais</button></p>':''}`:'<p class="mute">Nenhum clipe desse programa neste jogo.</p>'}`}
-  return`<div class="topo"><h1>Clipes</h1>${cb}</div>
-  ${tot?`<div class="filtros"><span class="mute">${pl(tot,'clipe','clipes')} de ${pl(new Set(cl.clipes.map(c=>c.jogo)).size,'jogo','jogos')}</span>${fc}</div>
-  ${[...por].map(([g,l])=>`<section class="sj"><header>${arte(g)}<h2>${esc(g)}</h2><button class="lk" data-a="cj" data-v="${esc(g)}">${l.length>4?`Ver os ${n1(l.length)}`:'Abrir'}</button></header><div class="clips um">${l.slice(0,4).map(x=>clip(...x)).join('')}</div></section>`).join('')}`
-  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">Nenhum clipe por enquanto</h2><p>${cl.fontes.some(x=>x.existe)?'As pastas estão ligadas, mas ainda não têm vídeos. Confira se são as certas.':'Diga onde o NVIDIA App e o Discord salvam os seus clipes.'}</p><button class="bt p" data-a="pastas">Escolher as pastas</button></div>`}`;
+  cl=await call('clipes');const tot=cl.clipes.length;
+  if(cj&&!cl.clipes.some(c=>c.jogo===cj))cj='';if(cs&&!cl.clipes.some(noDia))cs=null;for(const p of esco)if(!cl.clipes.some(c=>c.path===p))esco.delete(p);
+  if(!tot)return`<div class="topo"><h1>Clipes</h1><div class="linha"><button class="bt" data-a="pastas">Pastas</button><button class="bt" data-a="abrevideo">Abrir um vídeo</button></div></div><div class="vazio" style="margin-top:26px"><h2 style="margin:0">Nenhum clipe por enquanto</h2><p>${cl.fontes.some(x=>x.existe)?'As pastas estão ligadas, mas ainda não têm vídeos. Confira se são as certas.':'Diga onde o NVIDIA App e o Discord salvam os seus clipes.'}</p><button class="bt p" data-a="pastas">Escolher as pastas</button></div>`;
+  const fs=cl.fontes.filter(x=>cl.clipes.some(c=>c.fonte===x.id)),nf=cl.clipes.filter(c=>c.fav&&(!cj||c.jogo===cj)).length;if(cf==='fav'&&!nf)cf='';
+  const fc=chips({'':'Todos',...(nf?{fav:`Favoritos <span class="num">${n1(nf)}</span>`}:{}),...(fs.length>1?Object.fromEntries(fs.map(x=>[x.id,esc(x.nome)])):{})},cf,'cf');
+  return`${cj||cs?`<p><button class="lk" data-a="cj" data-v="">Todos os jogos</button></p>`:''}<div class="topo" ${cj||cs?'style="margin-top:10px"':''}><h1>${cs?`Última sessão`:cj?esc(cj):'Clipes'}</h1><div class="linha"><button class="bt" data-a="escolher" aria-pressed="${escm}">Escolher vários</button><button class="bt" data-a="espaco">Liberar espaço</button><button class="bt" data-a="pastas">Pastas</button><button class="bt" data-a="abrevideo">Abrir um vídeo</button></div></div>
+  ${cs?`<div class="filtros"><span>Você jogou ${esc(cs.titulo)} por ${dur(cs.seg)}.</span></div>`:`<div class="filtros">${fc}<input id="c-q" type="search" placeholder="Procurar clipe" aria-label="Procurar clipe pelo nome, jogo ou dia" value="${esc(cq)}">${cj?'<button class="lk" data-a="cjnome">Mudar o nome da sessão</button>':''}</div>`}
+  <div id="cg">${clipsG()}</div><div id="barra"></div>`;
 },
 async musicas(){
   const [a,b]=faixa(per);const [t,h]=await Promise.all([call('top',{from:a,to:b}),call('history')]);
@@ -131,7 +135,7 @@ async ajustes(){
   <div class="fundoop">${bgl.map(x=>`<span class="bgm"><button data-a="bgsel" data-v="${x.key}" aria-pressed="${x.key===bgk}" aria-label="Usar esta imagem"><img src="${x.mini}" alt=""></button><button class="bgx" data-a="bgdel" data-v="${x.key}" aria-label="Tirar esta imagem">×</button></span>`).join('')}
   <label class="bt ${bgl.length?'':'p'}" style="cursor:pointer">${bgl.length?'Mais uma imagem':'Fazer um tema com uma imagem'}<input type="file" id="ffundo" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
   ${bgl.length?`<div class="linha" style="margin-top:14px;gap:18px"><label class="linha"><input type="checkbox" data-c="comfundo" ${conf.comfundo!=='0'?'checked':''}> Mostrar no fundo</label><label class="linha">Força <input type="range" id="forca" min="10" max="95" value="${+(conf.forca??55)}"></label>${bgl.length>1?`<label class="linha">Trocar <select data-s="fundomodo" style="width:auto">${Object.entries({fixo:'Só quando eu quiser',dia:'Todo dia',hora:'Manhã, tarde, noite e madrugada'}).map(([k,t])=>`<option value="${k}" ${(conf.fundomodo||'fixo')===k?'selected':''}>${t}</option>`).join('')}</select></label>`:''}</div>`:'<p class="mute" style="margin-top:8px;font-size:14px">A imagem vira o fundo e as cores do app saem dela. Também dá para copiar uma imagem e apertar Ctrl+V nesta tela.</p>'}
-  <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Busca rápida','Abre por cima de qualquer programa, com um atalho do teclado.',`<select id="atalho" style="width:auto">${ATALHOS.map(k=>`<option value="${k}" ${(conf.atalho??'Ctrl+Alt+G')===k?'selected':''}>${k||'Desligada'}</option>`).join('')}</select>`)}${op('Avisar de jogos de graça e promoções','Epic Games, e o que está na sua fila na Steam.',ck('ofertas',conf.ofertas!=='0'))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
+  <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Avisar quando chegar um arquivo','Episódio ou capítulo novo na pasta dos baixados.',ck('av_baixado',conf.av_baixado!=='0'))}${op('Resumo ao fechar um jogo','Mostra quanto tempo você jogou e quantos clipes gravou.',ck('resumo',conf.resumo!=='0'))}${op('Mostrar no Discord o que eu vejo e leio','O nome, o episódio e a capa aparecem no seu perfil.',conf.discord==='1'?'<button class="bt" data-a="discoff">Desligar</button>':'<button class="bt" data-a="discon">Ligar</button>')}${op('Busca rápida','Abre por cima de qualquer programa, com um atalho do teclado.',`<select id="atalho" style="width:auto">${ATALHOS.map(k=>`<option value="${k}" ${(conf.atalho??'Ctrl+Alt+G')===k?'selected':''}>${k||'Desligada'}</option>`).join('')}</select>`)}${op('Avisar de jogos de graça e promoções','Epic Games, e o que está na sua fila na Steam.',ck('ofertas',conf.ofertas!=='0'))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
   <h2>No celular</h2><div class="op"><div><b>Estante no celular</b><p>Abre no navegador do celular, no mesmo Wi-Fi, com este PC ligado. Se o Windows perguntar, permita em redes privadas.</p></div><input type="checkbox" id="tel" aria-label="Estante no celular" ${conf.tel==='1'?'checked':''}></div><div id="telqr"></div>
   <h2>Rotina</h2>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}
   <h2>Música</h2>${op('Contar o que toca no navegador','Desligado, vídeos do YouTube e de outros sites não entram nas músicas.',ck('navegador',conf.navegador==='1'))}${conf.navegador==='1'?op('Contar vídeos longos também','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1')):''}
@@ -141,7 +145,7 @@ async ajustes(){
   <div class="op"><div><b>Lista do MyAnimeList por arquivo</b><p>Para lista privada: <button class="lk" data-a="malexp">exporte no site</button> (anime e mangá, um de cada vez) e escolha o arquivo aqui.</p></div><label class="bt" style="cursor:pointer" id="fmalb">Escolher arquivo<input type="file" id="fmal" accept=".xml,.gz" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
   <div class="op"><div><b>Mandar meu progresso para o MyAnimeList</b><p>${conf.mal_nome?`Ligado à conta ${esc(conf.mal_nome)}. O que você marca aqui aparece lá em até um minuto.`:'O que você marcar aqui muda lá também. Precisa de um cadastro rápido no site.'}</p></div>${conf.mal_nome?'<button class="bt" data-a="maloff">Desligar</button>':'<button class="bt" data-a="malon">Ligar</button>'}</div>
   <div class="op"><div><b>Trazer minha lista do AniList</b><p>Também precisa estar pública.</p></div><form class="linha" data-l="anilist"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
-  ${op('Jogos deste PC','Acha o que está instalado pela Steam, Epic Games e Battle.net.','<button class="bt" data-a="jogospc">Procurar jogos</button>')}
+  ${op('Pasta dos baixados','Liga sozinho os animes, séries, filmes e mangás que você tem no PC.','<button class="bt" data-a="baixados">Abrir</button>')}${op('Jogos deste PC','Acha o que está instalado pela Steam, Epic Games e Battle.net.','<button class="bt" data-a="jogospc">Procurar jogos</button>')}
   ${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll.','')}
   ${op('Cópia de segurança','Salva tudo num arquivo na pasta Downloads.','<button class="bt" data-a="exportar">Salvar cópia</button>')}${op('Restaurar uma cópia','Troca tudo o que está aqui pelo que está no arquivo.','<label class="bt" style="cursor:pointer">Escolher arquivo<input type="file" id="fi" accept=".json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>')}
   ${op('Agenda e novidades',syncing?'Atualizando agora…':conf.sync_at?`Atualizada ${new Date(conf.sync_at*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.${conf.sync_err?' '+esc(conf.sync_err):''}`:'Ainda não atualizou.',`<button class="bt" data-a="sync" ${syncing?'disabled':''}>Atualizar agora</button>`)}
@@ -150,7 +154,7 @@ async ajustes(){
 }};
 const dias=s=>{const h=parseInt(s.replace('.',''));return s.includes(' h')&&h>=48?pl(Math.round(h/24),'dia','dias'):s};
 const ONDE=[['crunchyroll.com','Assistir na Crunchyroll'],['com.epicgames.launcher:','Jogar pela Epic Games'],['battlenet:','Jogar pela Battle.net'],['steam:','Jogar pela Steam'],['netflix.com','Assistir na Netflix'],['primevideo.com','Assistir no Prime Video']];
-const irPara=i=>ONDE.find(([k])=>(i.link||'').toLowerCase().includes(k))?.[1]||(i.kind==='jogo'?'Jogar':'Continuar');
+const irPara=i=>i.abre?'Jogar':ONDE.find(([k])=>(i.link||'').toLowerCase().includes(k))?.[1]||(i.kind==='jogo'?'Jogar':'Continuar');
 const appNome=a=>{const l=a.toLowerCase();for(const[k,n]of[['spotify','Spotify'],['chrome','Chrome'],['msedge','Edge'],['firefox','Firefox'],['308046b0af4a39cb','Firefox'],['opera','Opera'],['brave','Brave'],['zunemusic','Media Player'],['deezer','Deezer'],['vlc','VLC']])if(l.includes(k))return n;return a.replace(/\.exe$/i,'').split('!')[0]};
 const edT=x=>`data-t="musica" data-id="${x.id??x.track}" data-q="${esc(x.title)}" data-ar="${esc(x.artist)}"`;
 const faixaLi=(x,n)=>`<div class="li"><span class="pos num">${n}</span>${mini(x,'musica',edT(x))}<div><b>${esc(x.title)}</b><span class="mute">${esc(x.artist||'Artista não informado')}</span></div><span class="num mute">${n1(x.plays)}×</span><button class="x" data-a="ocultar" data-id="${x.id}">Não é música</button></div>`;
@@ -181,7 +185,7 @@ function sortear(){
   if(!c.length){e.innerHTML='<p>Nada da estante cabe nisso. Tente mais tempo ou “Tanto faz”.</p>';return}
   let r=Math.random()*c.reduce((a,x)=>a+x.p,0),x=c[0];for(const y of c){r-=y.p;if(r<=0){x=y;break}}
   const {i,n,m}=x,w=i.kind==='jogo'?`Uma sessão de ${dur(T*60)}`:i.kind==='filme'?`O filme inteiro, ${dur(m*60)}`:`${pl(n,read(i)?'capítulo':'episódio',read(i)?'capítulos':'episódios')}, uns ${dur(n*m*60)}`;
-  e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${i.link?`<button class="bt p" data-a="ir" data-id="${i.id}">${irPara(i)}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
+  e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${abrivel(i)?`<button class="bt p" data-a="ir" data-id="${i.id}">${irPara(i)}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
 }
 
 /* ---------- conquistas ---------- */
@@ -252,6 +256,14 @@ async function jogosPc(){
   }catch(e){if(eu===nb&&$('#res'))$('#res').innerHTML=''}
 }
 let nb=0;
+/* jogos marcados na Area de Trabalho. com `alvo`, escolhe o atalho de um jogo que ja esta na estante */
+let arL=[],arA=null;
+async function area(alvo){
+  arA=alvo||null;abre(`${cab(arA?`Abrir ${esc(arA.title)} por`:'Da Área de Trabalho')}<p class="mute">${arA?'Escolha o atalho que abre esse jogo.':'Escolha os jogos que você quer abrir pelo Tsuzuku.'} O app guarda uma cópia do atalho, então você pode tirar o ícone da Área de Trabalho depois.</p><div id="ar"><p class="mute" style="margin-top:18px">Olhando a Área de Trabalho…</p></div><p style="margin-top:20px">${arA?'<button class="lk" data-a="aprog">Não está aqui? Escolha o programa do jogo</button>':'<button class="lk" data-a="area2">Não está aqui? Adicione pelo nome e escolha o programa na ficha</button>'}</p>`);
+  arL=await call('area_trabalho');areaD();
+}
+function areaD(){const e=$('#ar');if(!e)return;
+  e.innerHTML=arL.length?`<div class="arl">${arL.map((x,n)=>{const t=igual(x);return`<div><span class="im">${x.icon?`<img src="${esc(x.icon)}" alt="">`:`<span class="semimg">${glifo('jogo')}</span>`}</span><b title="${esc(x.title)}">${esc(x.title)}</b>${arA?`<button class="bt" data-a="ausa" data-n="${n}">Usar este</button>`:t&&abrivel(t)?'<button class="bt" disabled>Na estante</button>':`<button class="bt" data-a="apega" data-n="${n}">${t?'Ligar ao da estante':'Adicionar'}</button>`}</div>`}).join('')}</div>`:'<p style="margin-top:18px">Não achei programas na sua Área de Trabalho.</p>'}
 async function buscar(){
   const q=$('#bus input').value.trim();ad.q=q;if(!q)return;const eu=++nb,r=$('#res');r.innerHTML='<p class="mute" style="margin-top:18px">Buscando…</p>';
   try{const l=await call('search',{kind:ad.kind,q});if(eu!==nb||!$('#res'))return;ad.res=l;
@@ -266,7 +278,7 @@ function ficha(i){
   abre(`${cab(novo?'Adicionar na mão':esc(i.title))}<form id="fic" class="ficha k-${i.kind}"><div><button type="button" class="capa edita" id="fcapa" data-a="fimg" aria-label="Trocar imagem">${capa(i)}</button>
   <button type="button" class="bt" data-a="fimg" style="width:100%;margin-top:12px">Trocar imagem</button>
   ${i.id&&!j?i.local?`<button type="button" class="bt p" data-a="tocar" data-id="${i.id}" style="width:100%;margin-top:8px">${read(i)?'Ler do PC':'Assistir do PC'}</button>`:'':j&&i.id?`<button type="button" class="bt" data-a="verclipes" data-v="${esc(i.title)}" style="width:100%;margin-top:8px">Ver os clipes</button>`:''}
-  ${i.id&&read(i)&&/^https?:/i.test(i.link||'')?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ler" data-id="${i.id}" style="width:100%;margin-top:8px">Ler no app</button><button type="button" class="bt" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">Abrir no navegador</button>`:i.link?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
+  ${i.id&&read(i)&&/^https?:/i.test(i.link||'')?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ler" data-id="${i.id}" style="width:100%;margin-top:8px">Ler no app</button><button type="button" class="bt" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">Abrir no navegador</button>`:abrivel(i)?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
   <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.source!=='imdb'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}${i.id&&i.mal_id?` · <button type="button" class="lk" data-a="vermal" data-id="${i.id}">Ver no MyAnimeList</button>`:''}</p>
   <div class="campos">${inp('title','Título','w6','required')}
   ${novo?`<label>Tipo<select name="kind">${Object.entries(KIND).map(([k,t])=>`<option value="${k}" ${k===i.kind?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
@@ -274,11 +286,12 @@ function ficha(i){
   ${se||novo?inp('season','Temporada','','type="number" min="1"'):''}${j||fi?'':inp('progress',read(i)?'Capítulo em que parei':'Episódio em que parei','','type="number" min="0" step="any"')}${j||fi||se?'':inp('total','Total','','type="number" min="0" step="any"')}
   ${inp('score','Nota (0 a 10)','','type="number" min="0" max="10" step="0.5"')}
   ${inp('link',j?'Link para abrir o jogo':'Link de onde você '+(read(i)?'lê':'assiste'),'w6','placeholder="https://"')}
+  ${j&&i.id?`<div class="w6 opj"><span>Abrir por</span><div class="linha"><b>${i.abre?/[\\/]atalhos[\\/]/.test(i.abre)?'Atalho da Área de Trabalho':esc(i.abre.split(/[\\/]/).pop()):i.link?'Link acima':'Nada escolhido'}</b><button type="button" class="bt" data-a="area" data-id="${i.id}">Escolher atalho</button>${i.abre?`<button type="button" class="lk" data-a="atira" data-id="${i.id}">Tirar</button>`:''}</div></div>`:''}
   ${j?`<label class="w6">Programa do jogo (para contar as horas)<input name="exe" list="procs" value="${esc(i.exe||'')}" placeholder="Abra o jogo e escolha na lista"><datalist id="procs"></datalist></label>`:''}
   <label class="w6">${j?'Anotações':'Onde eu parei mesmo?'}<textarea name="notes" placeholder="${j?'Build, metas, o que falta fazer':'Quem é quem e o que estava acontecendo'}">${esc(i.notes||'')}</textarea></label></div>
   ${i.id&&!j?`<div class="nopc"><b>No seu PC</b><div id="nopc">${nopc(i)}</div></div>`:''}
   <div class="linha" style="margin-top:18px"><button class="bt p">${novo?'Adicionar':'Salvar'}</button>${novo?'':`<button type="button" class="lk" data-a="apagar" data-id="${i.id}" style="margin-left:auto">Tirar da estante</button>`}</div></div></form>`);
-  const fo=$('#fic');fo._i=i;fo._cover=undefined;if(i.id&&i.local)listaPc(i);
+  const fo=$('#fic');fo._i=i;fo._cover=undefined;if(i.id&&i.local)listaPc(i);else if(i.id&&!j)tenta(async()=>{const l=await call('local_lista',{id:i.id});if(l.lista.length&&$('#fic')?._i===i&&$('#nopc')){$('#nopc').innerHTML=`<p class="mute">Veio da <button type="button" class="lk" data-a="baixados">pasta dos baixados</button>. Se quiser, <button type="button" class="lk" data-a="lpasta" data-id="${i.id}">escolha outra pasta</button>.</p><div id="larqs"></div>`;$$('#fcapa~.p').forEach(x=>x.classList.remove('p'));$('#fcapa').parentNode.insertAdjacentHTML('beforeend',`<button type="button" class="bt p" data-a="tocar" data-id="${i.id}" style="width:100%;margin-top:8px">${read(i)?'Ler do PC':'Assistir do PC'}</button>`);listaPc(i)}});
   if(j)tenta(async()=>{const l=await call('procs');if($('#procs'))$('#procs').innerHTML=l.map(p=>`<option value="${esc(p)}">`).join('')});
 }
 /* ---------- arquivos da obra no PC ---------- */
@@ -295,18 +308,84 @@ async function poeLocal(id,pasta,tirar=false){
   const l=await call('local_poe',{id,pasta,tirar});if(!l)return;await loadItens();const i=item(id),n=l.length,fo=$('#fic'),d=[...new FormData(fo)],cp=fo._cover;ficha(i);for(const[k,v]of d)if($('#fic').elements[k])$('#fic').elements[k].value=v;$('#fic')._cover=cp;$('.nopc').scrollIntoView({block:'nearest'});
   aviso(tirar?'Desligado. Os arquivos continuam no seu PC.':read(i)?`Achei ${pl(n,'capítulo','capítulos')}.`:i.kind==='filme'?'Pronto, já dá para assistir por aqui.':`Achei ${pl(n,'vídeo','vídeos')}.`);
 }
+/* ---------- uma pasta para tudo ---------- */
+let bx={pastas:[],sobra:[],ligadas:[]},bxv=false;
+const bxAcha=(n,ler)=>itens.find(i=>i.kind!=='jogo'&&read(i)===ler&&(i.title===n||i.alt===n));
+function janBaix(r){
+  bx=r;const tem=r.pastas.length,som=r.ligadas.reduce((a,x)=>a+x.n,0);
+  abre(`${cab('Pasta dos baixados')}<p>${tem?'O app olha estas pastas, liga cada arquivo à ficha certa e avisa quando chega um novo.':'Escolha a pasta onde você baixa animes, séries, filmes e mangás. O app liga cada arquivo à ficha certa e avisa quando chega um novo. Ele não move nem apaga nada.'}</p>
+  ${tem?'<div style="height:14px"></div>':''}${r.pastas.map(x=>`<div class="op"><div class="cam" style="color:var(--ink)">${esc(x.pasta)}${x.existe?'':'<p>Não achei essa pasta agora. O HD está ligado?</p>'}</div><button class="lk" data-a="bxpasta" data-v="${esc(x.pasta)}">Tirar</button></div>`).join('')}
+  <p style="margin-top:14px"><button class="bt ${tem?'':'p'}" data-a="bxpasta">${tem?'Juntar outra pasta':'Escolher a pasta'}</button></p>
+  ${r.ligadas.length?`<h2 style="margin-top:26px">Ligadas</h2><p class="mute" style="margin-bottom:10px">${pl(r.ligadas.length,'obra','obras')}, ${pl(som,'arquivo','arquivos')}.</p><div class="bxl">${r.ligadas.map(x=>{const i=item(x.id);return i?`<button class="k-${i.kind}" data-a="ficha" data-id="${i.id}"><b>${esc(i.title)}</b><small>${pl(x.n,'arquivo','arquivos')}</small></button>`:''}).join('')}</div>`:''}
+  ${r.sobra.length?`<div class="topo" style="align-items:center;margin-top:28px"><h2 style="margin:0">De qual obra é?</h2>${r.sobra.length>1?'<button class="lk" data-a="bxnaot">Ignorar todos</button>':''}</div><p class="mute" style="margin:6px 0 4px">Não tive certeza destes. Escolha a obra da sua estante uma vez, e os próximos entram sozinhos.</p>${r.sobra.slice(0,30).map(x=>{const t=item(x.talvez);return`<div class="bxs"><div><b>${esc(x.nome)}</b><small class="mute">${pl(x.n,'arquivo','arquivos')}${x.temp>1?`, temporada ${x.temp}`:''}</small></div><input list="bxd${x.ler?'l':'v'}" data-bx="${esc(x.chave)}" value="${esc(t?.title||'')}" placeholder="Obra da estante" aria-label="Obra de ${esc(x.nome)}"><button class="bt ${t?'p':''}" data-a="bxliga" data-v="${esc(x.chave)}" data-l="${x.ler?1:0}">${t?'É essa':'Ligar'}</button><button class="lk" data-a="bxadd" data-v="${esc(x.nome)}" data-l="${x.ler?1:0}">Adicionar à estante</button><button class="lk" data-a="bxnao" data-v="${esc(x.chave)}">Ignorar</button></div>`}).join('')}
+  <datalist id="bxdv">${itens.filter(i=>i.kind!=='jogo'&&!read(i)).map(i=>`<option value="${esc(i.title)}">`).join('')}</datalist><datalist id="bxdl">${itens.filter(read).map(i=>`<option value="${esc(i.title)}">`).join('')}</datalist>`:''}
+  ${r.ignoradas?`<p style="margin-top:18px"><button class="lk" data-a="bxvolta">Mostrar de novo o que eu ignorei</button></p>`:''}`);
+}
+/* ---------- status no Discord ---------- */
+function discon(){abre(`${cab('Mostrar no Discord')}<p>Seus amigos veem no seu perfil o anime que você está assistindo ou o mangá que está lendo, com a capa. O Discord pede um cadastro grátis do app, feito uma vez só, na sua conta.</p>
+  <ol class="passos"><li>Abra <button class="lk" data-a="url" data-v="https://discord.com/developers/applications">discord.com/developers/applications</button>, entre na sua conta e clique em <b>New Application</b>.</li><li>Dê o nome <b>Tsuzuku</b>. É ele que aparece no perfil. Se quiser, ponha o ícone também.</li><li>Na página <b>General Information</b>, copie o <b>Application ID</b> para cá.</li><li>Deixe o Discord aberto neste PC e clique em Ligar.</li></ol>
+  <form id="fdisc" class="linha"><input name="i" required inputmode="numeric" placeholder="Application ID" aria-label="Application ID" value="${esc(conf.discord_id||'')}" style="flex:1"><button class="bt p">Ligar</button></form><p id="discst" class="mute" style="margin-top:12px">Esse número é público, não é senha. O app não entra na sua conta do Discord.</p>`)}
+async function ligaDisc(fo){const b=$('button',fo);b.disabled=true;try{await call('discord_liga',{id:fo.i.value});conf.discord='1';conf.discord_id=fo.i.value.trim();$('#dlg').close();render();aviso('Ligado. Abra um episódio para ver no seu perfil.')}catch(e){$('#discst').innerHTML=`<span class="erro">${esc(e)}</span>`;b.disabled=false}}
 /* ---------- clipes ---------- */
-let cl={clipes:[],fontes:[]},cj='',cf='',cq='',cn=60;const minis=new Map();
+let cl={clipes:[],fontes:[]},cj='',cf='',cq='',cn=60,cs=null,escm=false;const esco=new Set();const minis=new Map();
 const dataC=t=>{const d=new Date(t*1000),h=new Date();h.setHours(0,0,0,0);const n=Math.floor((h-new Date(d).setHours(0,0,0,0))/864e5+.5),hr=d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});return(n===0?'Hoje':n===1?'Ontem':d.toLocaleDateString('pt-BR',{day:'numeric',month:'long',...(d.getFullYear()!==h.getFullYear()?{year:'numeric'}:{})}))+', '+hr};
 const relogio=s=>{s=Math.round(s);const m=Math.floor(s/60);return`${m>=60?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m}:${String(s%60).padStart(2,'0')}`};
-const clip=(c,n)=>`<article class="clip"><button class="cv" data-a="clip" data-n="${n}" aria-label="Assistir ${esc(c.nome)}"><span class="cm" data-m="${n}">${glifo('filme')}</span><span class="cd num"></span></button><div class="ci"><div><b>${dataC(c.ts)}</b><small class="mute">${esc(c.fonte==='nvidia'?'NVIDIA App':c.fonte==='discord'?'Discord':cl.fontes.find(f=>f.id===c.fonte)?.nome||'')} · ${n1(c.tam/1048576)} MB</small></div><button class="lk" data-a="clipmais" data-n="${n}" aria-label="Mais opções do clipe">Mais</button></div></article>`;
+const noDia=c=>c.jogo===cs.titulo&&c.ts>=cs.ini-30&&c.ts<=cs.fim+600&&c.fonte!=='tsuzuku';
+const nomeFonte=c=>c.fonte==='nvidia'?'NVIDIA App':c.fonte==='discord'?'Discord':cl.fontes.find(f=>f.id===c.fonte)?.nome||'';
+const mb=b=>b>=1e9?`${(b/1e9).toLocaleString('pt-BR',{maximumFractionDigits:1})} GB`:`${n1(b/1e6)} MB`;
+const soma=l=>l.reduce((a,c)=>a+c.tam,0);
+const ESTRELA='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500l2.900 6.200 6.800.8-5 4.700 1.300 6.700-6-3.300-6 3.300 1.300-6.700-5-4.700 6.800-.8z"/></svg>';
+const clip=(c,n)=>`<article class="clip" data-c="${n}" ${esco.has(c.path)?'data-on':''}><div class="cx"><button class="cv" data-a="clip" data-n="${n}" aria-label="${escm?'Escolher':'Assistir'} ${esc(c.titulo||dataC(c.ts))}" ${escm?`aria-pressed="${esco.has(c.path)}"`:''}><span class="cm" data-m="${n}">${glifo('filme')}</span><span class="cd num"></span></button><button class="fv" data-a="fav" data-n="${n}" aria-pressed="${!!c.fav}" aria-label="Favorito" title="${c.fav?'Tirar dos favoritos':'Guardar nos favoritos'}">${ESTRELA}</button></div><div class="ci"><div><b title="${esc(c.titulo||'')}">${esc(c.titulo||dataC(c.ts))}</b><small class="mute">${c.titulo?dataC(c.ts):esc(nomeFonte(c))} · ${mb(c.tam)}</small></div><button class="lk" data-a="clipmais" data-n="${n}" aria-label="Mais opções do clipe">Mais</button></div></article>`;
+const semAc=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+/* o que aparece agora, com os filtros: pares [clipe, posicao] */
+function clipsV(){const q=semAc(cq.trim()).split(/\s+/).filter(Boolean);return cl.clipes.map((c,n)=>[c,n]).filter(([c])=>(!cj||c.jogo===cj)&&(!cs||noDia(c))&&(!cf||(cf==='fav'?c.fav:c.fonte===cf))&&(!q.length||(t=>q.every(x=>t.includes(x)))(semAc([c.titulo,c.nome,c.jogo,dataC(c.ts),new Date(c.ts*1000).toLocaleDateString('pt-BR')].filter(Boolean).join(' ')))))}
+function clipsG(){
+  const l=clipsV(),t=`<p class="mute" style="margin-bottom:16px">${pl(l.length,'clipe','clipes')}, ${mb(soma(l.map(x=>x[0])))}</p>`;
+  if(!l.length)return'<p class="mute">Nenhum clipe com esse filtro.</p>';
+  if(cj||cs||cq.trim()||cf==='fav')return`${t}<div class="clips">${l.slice(0,cn).map(x=>clip(...x)).join('')}</div>${l.length>cn?'<p style="margin-top:22px"><button class="bt" data-a="cmais">Mostrar mais</button></p>':''}`;
+  const por=new Map();l.forEach(x=>{if(!por.has(x[0].jogo))por.set(x[0].jogo,[]);por.get(x[0].jogo).push(x)});
+  const arte=g=>{const i=itens.find(x=>x.kind==='jogo'&&x.title===g);return i?mini(i,'jogo'):`<span class="im"><span class="semimg">${glifo('jogo')}</span></span>`};
+  return t+[...por].map(([g,l])=>`<section class="sj"><header>${arte(g)}<h2>${esc(g)}</h2><button class="lk" data-a="cj" data-v="${esc(g)}">${l.length>4?`Ver os ${n1(l.length)}`:'Abrir'}</button></header><div class="clips um">${l.slice(0,4).map(x=>clip(...x)).join('')}</div></section>`).join('');
+}
+function desClips(){const g=$('#cg');if(!g)return;g.innerHTML=clipsG();$$('.cm',g).forEach(x=>olho.observe(x));barraC()}
+/* escolher varios */
+const escol=()=>cl.clipes.filter(c=>esco.has(c.path));
+function barraC(){
+  const e=$('#barra');if(!e)return;$('#main').classList.toggle('escm',escm);if(!escm){e.innerHTML='';return}
+  const l=escol(),n=l.length,d=n?'':'disabled';e.innerHTML=`<div class="barrac"><b>${n?`${pl(n,'escolhido','escolhidos')}, ${mb(soma(l))}`:'Clique nos clipes que você quer'}</b><button class="bt" data-a="escfav" ${d}>Guardar nos favoritos</button><button class="bt" data-a="juntar" ${n>1?'':'disabled'}>Juntar num vídeo</button><button class="bt" data-a="apagac" ${d}>Mandar para a Lixeira</button><button class="lk" data-a="escolher">Cancelar</button></div>`;
+}
+function alterna(b){const c=cl.clipes[b.dataset.n],on=!esco.delete(c.path);if(on)esco.add(c.path);b.closest('.clip').toggleAttribute('data-on',on);b.setAttribute('aria-pressed',on);barraC()}
+const IDADE={d7:'Mais de 1 semana',d30:'Mais de 1 mês',d90:'Mais de 3 meses',d0:'Todos'};let idade='d30';
+const velhos=()=>cl.clipes.filter(c=>(!cj||c.jogo===cj)&&!c.fav&&!c.titulo&&c.fonte!=='tsuzuku'&&(d=>!d||c.ts<seg()-d*86400)(+idade.slice(1)));
+function espaco(){
+  const t=cl.clipes.filter(c=>!cj||c.jogo===cj),g=t.filter(c=>c.fav||c.titulo||c.fonte==='tsuzuku');
+  abre(`${cab('Liberar espaço')}<p>${cj?`Os clipes de ${esc(cj)}`:'Os seus clipes'} ocupam <b>${mb(soma(t))}</b>.${g.length?` Os favoritos, os que têm nome e os seus cortes ficam de fora: ${mb(soma(g))}.`:' Marque com a estrela os que você quer guardar, e eles ficam de fora.'}</p>
+  <h2 style="margin-top:20px">Quais eu separo?</h2>${chips(IDADE,idade,'idade')}<div id="esps" style="margin-top:16px"></div>`);espacoN();
+}
+function espacoN(){const l=velhos();$('#esps').innerHTML=l.length?`<p style="margin-bottom:14px">${pl(l.length,'clipe','clipes')}, ${mb(soma(l))}.</p><button class="bt p" data-a="separa">Separar e me mostrar</button><p class="mute" style="margin-top:12px">Nada é apagado agora. Você confere e tira da lista o que quiser antes.</p>`:'<p class="mute">Nenhum clipe com essa idade para apagar.</p>'}
+/* juntar */
+let jl=[],jq='d20';
+const TAM={d20:'Discord grátis, até 20 MB',d50:'Nitro Basic, até 50 MB',d0:'Boa qualidade, sem limite'};
+function juntar(){
+  jl=escol().sort((a,b)=>a.ts-b.ts);const js=new Set(jl.map(c=>c.jogo));
+  abre(`${cab('Juntar num vídeo')}<p class="mute">Os clipes entram inteiros, nesta ordem. Para usar só um pedaço, corte antes e escolha o corte.</p><div id="jl" class="jl"></div>
+  <form id="fj" style="margin-top:18px"><label>Nome<input name="n" maxlength="90" value="${esc(js.size===1?`Melhores de ${[...js][0]}`:'Montagem')}" required></label><div style="margin:14px 0">${chips(TAM,jq,'jq')}</div><button class="bt p">Juntar</button></form><div id="jp"></div>`);listaJ();
+}
+function listaJ(){$('#jl').innerHTML=jl.map((c,i)=>`<div class="jli"><span class="num">${i+1}</span><span class="jm">${minis.get(c.path)?.img?`<img src="${minis.get(c.path).img}" alt="">`:''}</span><div><b>${esc(c.titulo||dataC(c.ts))}</b><small class="mute">${esc(c.jogo)}</small></div><button class="bt" data-a="jsobe" data-n="${i}" ${i?'':'disabled'} aria-label="Subir">↑</button><button class="bt" data-a="jdesce" data-n="${i}" ${i<jl.length-1?'':'disabled'} aria-label="Descer">↓</button></div>`).join('')}
+async function fazJuntar(fo){
+  const js=new Set(jl.map(c=>c.jogo)),b=$('button.p',fo);b.disabled=true;$('#jp').innerHTML='<div class="prog"><i><u></u></i><span>Começando…</span><button class="lk" data-a="jpara">Cancelar</button></div>';
+  try{const v=await call('corta',{partes:jl.map(c=>({path:c.path,de:0,ate:0})),limite:+jq.slice(1),mudo:false,nome:fo.n.value,jogo:js.size===1?[...js][0]:'Montagens'});
+    escm=false;esco.clear();await render();if($('#jp'))$('#jp').innerHTML=pronto(v)}
+  catch(e){if($('#jp'))$('#jp').innerHTML=`<p class="erro">${esc(e)}</p>`}finally{b.disabled=false}
+}
+const pronto=v=>`<div class="feito"><b>Pronto, ${mb(v.tam)}.</b> ${v.copiou?'Já copiei: é só dar Ctrl+V na conversa do Discord.':''}<div class="linha" style="margin-top:12px"><button class="bt p" data-a="vevideo" data-v="${esc(v.path)}">Assistir</button><button class="bt" data-a="carq" data-v="${esc(v.path)}">Mostrar na pasta</button></div></div>`;
 function poeMini(e,r){if(r?.img)e.innerHTML=`<img src="${r.img}" alt="">`;if(r?.dur)e.nextElementSibling.textContent=relogio(r.dur)}
 const fila=[];let ocup=0;
 /* a que esta na tela vem primeiro; depois, a mais perto dela */
 function perto(){let k=0,m=1e9;fila.forEach((e,i)=>{const r=e.isConnected?e.getBoundingClientRect():null,x=r?(r.bottom<0?-r.bottom:Math.max(0,r.top-innerHeight)):-1;if(x<m){m=x;k=i}});return fila.splice(k,1)[0]}
 function puxa(){while(ocup<4&&fila.length){const e=perto(),c=cl.clipes[e.dataset.m];if(!e.isConnected||!c)continue;ocup++;call('miniatura',{path:c.path}).then(r=>{if(r?.img)minis.set(c.path,r);poeMini(e,r)}).catch(()=>{}).finally(()=>{ocup--;puxa()})}}
 const olho=new IntersectionObserver(l=>{for(const x of l)if(x.isIntersecting){olho.unobserve(x.target);const c=cl.clipes[x.target.dataset.m],r=c&&minis.get(c.path);if(r)poeMini(x.target,r);else{fila.push(x.target);puxa()}}},{root:$('#main'),rootMargin:'1200px'});
-const pastas=()=>abre(`${cab('Pastas dos clipes')}<p class="mute">Se você mudou onde os clipes são salvos, escolha a pasta aqui.</p>${cl.fontes.map(x=>{const ex=x.id!=='nvidia'&&x.id!=='discord';return`<div class="op"><div><b>${esc(x.nome)}</b><p class="cam">${x.pasta?esc(x.pasta)+(x.existe?x.auto?' (achei sozinho)':'':' (não achei essa pasta agora)'):'Não achei a pasta. Escolha onde ficam.'}</p></div><div class="linha" style="flex-wrap:nowrap">${!x.auto?`<button class="lk" data-a="cptira" data-id="${ex?'extra':x.id}" data-v="${esc(x.pasta||'')}">${ex?'Tirar':'Voltar ao automático'}</button>`:''}${ex?'':`<button class="bt" data-a="cpasta" data-id="${x.id}">${x.pasta?'Mudar':'Escolher'}</button>`}</div></div>`}).join('')}<p style="margin-top:18px"><button class="bt" data-a="cpasta" data-id="extra">Juntar outra pasta</button></p>`);
+const pastas=()=>abre(`${cab('Pastas dos clipes')}<p class="mute">Se você mudou onde os clipes são salvos, escolha a pasta aqui.</p>${cl.fontes.map(x=>{const ex=!['nvidia','discord','tsuzuku'].includes(x.id);return`<div class="op"><div><b>${esc(x.nome)}</b><p class="cam">${x.pasta?esc(x.pasta)+(x.existe?x.auto?x.id==='tsuzuku'?'':' (achei sozinho)':'':x.id==='tsuzuku'?' (eu crio no primeiro corte)':' (não achei essa pasta agora)'):'Não achei a pasta. Escolha onde ficam.'}</p></div><div class="linha" style="flex-wrap:nowrap">${!x.auto?`<button class="lk" data-a="cptira" data-id="${ex?'extra':x.id}" data-v="${esc(x.pasta||'')}">${ex?'Tirar':'Voltar ao automático'}</button>`:''}${ex?'':`<button class="bt" data-a="cpasta" data-id="${x.id}">${x.pasta?'Mudar':'Escolher'}</button>`}</div></div>`}).join('')}<p style="margin-top:18px"><button class="bt" data-a="cpasta" data-id="extra">Juntar outra pasta</button></p>`);
 const nomesJ=()=>[...new Set([...cl.clipes.map(c=>c.jogo),...itens.filter(i=>i.kind==='jogo').map(i=>i.title)])].filter(x=>x!=='Outros').sort((a,b)=>a.localeCompare(b));
 const pedeJogo=(t,p,v,k)=>{abre(`${cab(t)}<p class="mute">${p}</p><form id="fcj" class="linha" style="margin-top:14px" data-k="${k}" data-v="${esc(v)}"><input name="j" list="lcj" required autofocus autocomplete="off" placeholder="Nome do jogo" aria-label="Nome do jogo" style="flex:1"><datalist id="lcj">${nomesJ().map(x=>`<option value="${esc(x)}">`).join('')}</datalist><button class="bt p">Salvar</button></form>`);$('#fcj input').focus()};
 
@@ -315,7 +394,7 @@ async function salvaFicha(fo){
   for(const k of['title','kind','status','link','notes','exe'])if(k in d)o[k]=d[k].trim()||null;
   for(const k of['season','progress','total','score'])if(k in d){const v=d[k]===''?null:+d[k];o[k]=v}
   if('season'in o)o.season??=1;if('progress'in o)o.progress??=0;
-  if(o.link&&!/^(https?|steam):\/\//i.test(o.link))o.link='https://'+o.link;
+  if(o.link&&!/^(https?|steam|com\.epicgames\.launcher|battlenet):\/\//i.test(o.link))o.link='https://'+o.link;
   if(fo._cover!==undefined)o.cover=fo._cover;
   if(!i.id){o.kind??=i.kind;await call('save_item',{item:o})}
   else{
@@ -403,15 +482,23 @@ const A={
   depois(){upFora=up.new.versao;faixaUp()},novas:()=>abre(cab('Novidades')+lista(up.new)+'<button class="bt p" data-a="atualizar2" style="margin-top:18px">Atualizar agora</button>'),
   atualizar2(){$('#dlg').close();return A.atualizar()},novidades,
   async procurar(b){b.disabled=true;b.textContent='Procurando…';upFora='';up=await call('check_update');faixaUp();await render();aviso(up.new?`Saiu a versão ${up.new.versao}.`:up.err||'Você já está na versão mais nova.')},ficha:b=>ficha(item(b.dataset.id)),manual:()=>ficha({kind:ad.kind,title:$('#bus input').value,status:'andamento',season:1,progress:0}),
+  area:b=>area(b.dataset.id?item(b.dataset.id):null),area2(){ad.kind='jogo';ad.q='';add()},
+  async apega(b){const x=arL[b.dataset.n],t=igual(x);b.disabled=true;
+    try{const id=t?t.id:await call('save_item',{item:{kind:'jogo',title:x.title,status:'andamento',exe:x.exe,icon:x.icon||null,cover:x.cover||null,link:x.link||null,...(x.source?{source:x.source,source_id:x.source_id}:{})}});
+      if(t&&x.link)await call('save_item',{item:{id,link:x.link}});else if(!x.link)await call('jogo_atalho',{id,path:x.path,tirar:false});
+      await loadItens();areaD();render();aviso(t?`${t.title} já abre pelo app.`:x.exe||x.source?`${x.title} entrou nos seus jogos.`:`${x.title} entrou. Para contar as horas, abra o jogo e escolha o programa dele na ficha.`)}catch(e){b.disabled=false;throw e}},
+  async ausa(b){const x=arL[b.dataset.n],i=arA;if(x.link){await call('save_item',{item:{id:i.id,link:x.link}});await call('jogo_atalho',{id:i.id,path:null,tirar:true})}else await call('jogo_atalho',{id:i.id,path:x.path,tirar:false});await loadItens();render();ficha(item(i.id));aviso('Pronto. É só clicar em Jogar.')},
+  async aprog(){const i=arA;if(await call('jogo_atalho',{id:i.id,path:null,tirar:false})){await loadItens();render();ficha(item(i.id));aviso('Pronto. É só clicar em Jogar.')}},
+  async atira(b){const id=+b.dataset.id;await call('jogo_atalho',{id,path:null,tirar:true});await loadItens();render();ficha(item(id))},
   jogospc(){ad.kind='jogo';ad.q='';add()},
   async liga(b){const x=ad.res[b.dataset.n],t=igual(x);await call('save_item',{item:{id:t.id,link:t.link||x.link,exe:t.exe||x.exe,cover:t.cover||x.cover||null}});b.disabled=true;b.textContent='Na estante';await loadItens();render();aviso(`${t.title} ligado à ${x.loja}.`)},
   async todos(b){b.disabled=true;let n=0;for(const x of ad.res)if(!igual(x)){const{loja,...y}=x;try{await call('save_item',{item:{...y,status:'quero'}});n++}catch{}}await loadItens();render();jogosPc();aviso(`${pl(n,'jogo entrou','jogos entraram')} na estante.`)},
-  async pega(b){const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status='quero';
-    try{const id=await call('save_item',{item:x});b.textContent='Na estante';await loadItens();render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
+  async pega(b){const deB=bxv;const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status='quero';
+    try{const id=await call('save_item',{item:x});b.textContent='Na estante';await loadItens();if(deB){bxv=false;janBaix(await call('baixados_liga',{chave:null,id:null,voltar:false}));render();return aviso(`${x.title} entrou na estante.`)}render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
   async mais(b){const i=item(b.dataset.id),p=proximo(i);if(!p)return;const old={...i};
     await call('bump',{id:i.id,...p});await loadItens();await render();
     aviso(p.status==='completo'?`Terminou ${i.title}.`:`${i.title}: ${onde({...i,...p}).toLowerCase()}`,'Desfazer',()=>tenta(async()=>{await call('bump',{id:i.id,season:old.season,progress:old.progress,amount:-p.amount,status:old.status});await loadItens();render()}))},
-  async ir(b){await call('open_url',{url:item(b.dataset.id).link})},
+  async ir(b){const i=item(b.dataset.id);if(i.kind!=='jogo')return call('open_url',{url:i.link});await call('jogar',{id:i.id});aviso(`Abrindo ${i.title}…`)},
   async apagar(b){if(b.dataset.ok){await call('del_item',{id:+b.dataset.id});$('#dlg').close();await loadItens();render();aviso('Saiu da estante.')}else{b.dataset.ok=1;b.textContent='Apaga também o histórico. Clique de novo para confirmar'}},
   'f-kind':b=>{f.kind=b.dataset.v;render()},'f-st':b=>{f.st[pag]=b.dataset.v;f.q='';render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
   per:b=>{per=b.dataset.v;render()},met:b=>{met=b.dataset.v;render()},ano:b=>{ano+=+b.dataset.v;render()},
@@ -433,9 +520,32 @@ const A={
   sugsim:()=>call('sug_resp',{k:sg.k,sim:true}),sugnao:()=>call('sug_resp',{k:sg.k,sim:false}),
   ler:b=>call('ler',{id:+b.dataset.id}),
   tocar:b=>call('assistir',{id:+b.dataset.id,path:b.dataset.v||null}),lpasta:b=>poeLocal(+b.dataset.id,true),larq:b=>poeLocal(+b.dataset.id,false),ltira:b=>poeLocal(+b.dataset.id,false,true),
-  verclipes(b){$('#dlg').close();cj=b.dataset.v;cf='';cn=60;return vai('clipes')},cj(b){cj=b.dataset.v;cn=60;return vai('clipes')},cf(b){cf=b.dataset.v;return render()},async cmais(){cn+=60;await render()},pastas,abrevideo:()=>call('assistir',{}),
-  clip(b){const c=cl.clipes[b.dataset.n],l=cl.clipes.filter(x=>x.jogo===c.jogo&&(!cf||x.fonte===cf)).map(x=>x.path);return call('assistir',{path:c.path,lista:l,titulo:c.jogo})},
-  clipmais(b){const c=cl.clipes[b.dataset.n],p=esc(c.path);abre(`${cab(esc(c.nome))}<p class="cam">${p}</p><div class="linha" style="margin-top:16px"><button class="bt p" data-a="clip" data-n="${b.dataset.n}">Assistir</button><button class="bt" data-a="carq" data-v="${p}" data-c="1">Copiar para colar no Discord</button><button class="bt" data-a="carq" data-v="${p}">Mostrar na pasta</button><button class="bt" data-a="cmove" data-v="${p}">Mudar de jogo</button></div>`)},
+  verclipes(b){$('#dlg').close();cj=b.dataset.v;cf='';cq='';cs=null;cn=60;return vai('clipes')},cj(b){cj=b.dataset.v;cs=null;cq='';cn=60;return vai('clipes')},cf(b){cf=b.dataset.v;cn=60;return render()},cmais(){cn+=60;desClips()},pastas,abrevideo:()=>call('assistir',{}),
+  clip(b){if(escm&&b.classList.contains('cv'))return alterna(b);const c=cl.clipes[b.dataset.n],v=clipsV().map(x=>x[0]).filter(x=>x.jogo===c.jogo),l=v.includes(c)?v:[c];return call('assistir',{path:c.path,lista:l.map(x=>x.path),nomes:l.map(x=>x.titulo||dataC(x.ts)),titulo:c.jogo})},
+  async cortar(b){$('#dlg').close();await call('pl_cortar',{abrir:true});return A.clip(b)},
+  async fav(b){const c=cl.clipes[b.dataset.n];c.fav=!c.fav;b.setAttribute('aria-pressed',c.fav);await call('clip_marca',{paths:[c.path],fav:c.fav,nome:null});const n=cl.clipes.filter(x=>x.fav&&(!cj||x.jogo===cj)).length,e=$('[data-a=cf][data-v=fav] .num');if(cf==='fav'||!e||!n)await render();else e.textContent=n1(n)},
+  clipmais(b){const n=b.dataset.n,c=cl.clipes[n],p=esc(c.path);abre(`${cab(esc(c.titulo||dataC(c.ts)))}<form id="fcn" class="linha" data-n="${n}"><input name="n" maxlength="120" value="${esc(c.titulo||'')}" placeholder="Dê um nome, como penta de Yasuo" aria-label="Nome do clipe" style="flex:1"><button class="bt">Salvar nome</button></form>
+    <div class="linha" style="margin-top:18px"><button class="bt p" data-a="clip" data-n="${n}">Assistir</button><button class="bt" data-a="cortar" data-n="${n}">Cortar ou diminuir</button><button class="bt" data-a="carq" data-v="${p}" data-c="1">Copiar arquivo</button></div>
+    <div class="linha" style="margin-top:10px"><button class="bt" data-a="carq" data-v="${p}">Mostrar na pasta</button><button class="bt" data-a="cmove" data-v="${p}">Mudar de jogo</button><button class="bt" data-a="apagac" data-n="${n}">Mandar para a Lixeira</button></div>
+    <p class="cam" style="margin-top:18px">${esc(nomeFonte(c))}, ${mb(c.tam)}. ${p}</p>${c.tam>2e7?'<p class="mute" style="margin-top:6px;font-size:14px">Passa dos 20 MB do Discord grátis. Use Cortar ou diminuir para ele caber.</p>':''}`)},
+  async escolher(){escm=!escm;if(!escm)esco.clear();await render()},
+  espaco,idade:b=>{idade=b.dataset.v;marca(b);espacoN()},
+  async separa(){esco.clear();velhos().forEach(c=>esco.add(c.path));escm=true;cf='';cq='';cs=null;$('#dlg').close();await render()},
+  async escfav(){const l=escol();await call('clip_marca',{paths:l.map(c=>c.path),fav:true,nome:null});escm=false;esco.clear();await render();aviso(`${pl(l.length,'clipe guardado','clipes guardados')} nos favoritos.`)},
+  apagac(b){const l=b.dataset.n!=null?[cl.clipes[b.dataset.n]]:escol(),fv=l.filter(c=>c.fav||c.titulo).length;apl=l;
+    abre(`${cab('Mandar para a Lixeira?')}<p>${pl(l.length,'clipe','clipes')}, ${mb(soma(l))}.${fv?` <b>${fv===1?'Um deles é favorito ou tem nome':`${fv} deles são favoritos ou têm nome`}.</b>`:''}</p><p class="mute" style="margin-top:8px">Eles somem também do programa que gravou. O espaço só fica livre quando você esvaziar a Lixeira do Windows.</p><div class="linha" style="margin-top:20px"><button class="bt p" data-a="apagaja">Mandar para a Lixeira</button><button class="bt" data-a="fechar">Cancelar</button></div>`)},
+  async apagaja(b){b.disabled=true;b.textContent='Mandando…';try{const r=await call('clip_apaga',{paths:apl.map(c=>c.path)});$('#dlg').close();escm=false;esco.clear();await render();aviso(`${pl(r.foram,'clipe foi','clipes foram')} para a Lixeira.${r.ficaram?` ${pl(r.ficaram,'ficou, porque está','ficaram, porque estão')} em uso.`:''}`)}catch(e){b.disabled=false;b.textContent='Mandar para a Lixeira';throw e}},
+  juntar,jq:b=>{jq=b.dataset.v;marca(b)},jsobe:b=>{const n=+b.dataset.n;[jl[n-1],jl[n]]=[jl[n],jl[n-1]];listaJ()},jdesce:b=>{const n=+b.dataset.n;[jl[n+1],jl[n]]=[jl[n],jl[n+1]];listaJ()},jpara:()=>call('corta_para'),
+  vevideo:b=>call('assistir',{path:b.dataset.v}),
+  async sessao(){const c=JSON.parse((await call('settings')).sessao||'null');if(!c)return;Object.assign(c,{});cs=c;cj='';cf='';cq='';cn=60;await vai('clipes')},
+  baixados:async()=>janBaix(await call('baixados_ver')),
+  async bxpasta(b){b.disabled=true;const t=b.textContent;b.textContent='Olhando a pasta…';try{const r=await call('baixados_pasta',{tirar:b.dataset.v||null});if(r){await loadItens();janBaix(r);render()}}finally{b.disabled=false;b.textContent=t}},
+  async bxliga(b){const k=b.dataset.v,n=$(`[data-bx="${CSS.escape(k)}"]`).value.trim(),i=bxAcha(n,b.dataset.l==='1');if(!i)return aviso('Escolha uma obra da lista, ou adicione ela à estante.');janBaix(await call('baixados_liga',{chave:k,id:i.id,voltar:false}));render();aviso(`Ligado a ${i.title}.`)},
+  async bxnao(b){janBaix(await call('baixados_liga',{chave:b.dataset.v,id:0,voltar:false}))},
+  async bxnaot(){for(const x of bx.sobra)await call('baixados_liga',{chave:x.chave,id:0,voltar:false});janBaix(await call('baixados_ver'))},
+  async bxvolta(){janBaix(await call('baixados_liga',{chave:null,id:null,voltar:true}))},
+  bxadd(b){ad.kind=b.dataset.l==='1'?'manga':'anime';ad.q=b.dataset.v;bxv=true;add();return buscar()},
+  discoff:async()=>{await call('set_setting',{k:'discord',v:'0'});conf.discord='0';render();aviso('O Discord não mostra mais o que você vê aqui.')},discon,
   async carq(b){await call('arquivo',{path:b.dataset.v,copiar:!!b.dataset.c});if(b.dataset.c)aviso('Copiado. É só dar Ctrl+V na conversa.')},
   cmove:b=>pedeJogo('Mudar de jogo','De qual jogo é este clipe?',b.dataset.v,'path'),cjnome:()=>pedeJogo('Mudar o nome da sessão','Se você escrever o nome de outra sessão, as duas viram uma só.',cj,'de'),
   async cpasta(b){if(await call('clip_pasta',{id:b.dataset.id,tirar:null})){await render();pastas()}},async cptira(b){await call('clip_pasta',{id:b.dataset.id,tirar:b.dataset.v});await render();pastas()},
@@ -451,10 +561,14 @@ const A={
   'ir-anilist':async()=>{if($('#dlg').open)$('#dlg').close();await vai('ajustes');$('#anil').scrollIntoView({block:'center'});$('#anil input').focus()},
   async mid(b){if(!await call('media_cmd',{player:tocando.app,cmd:b.dataset.v}))aviso('O player não aceitou esse comando.')},
 };
+let apl=[];
 const marca=b=>$$('button',b.parentNode).forEach(x=>x.setAttribute('aria-pressed',x===b));
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&!b.disabled)tenta(()=>A[b.dataset.a](b));else if(e.target.matches?.('dialog'))e.target.close()});
 document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta(async()=>{
   if(t.id==='bus')return buscar();
+  if(t.id==='fj')return fazJuntar(t);
+  if(t.id==='fdisc')return ligaDisc(t);
+  if(t.id==='fcn'){const c=cl.clipes[t.dataset.n];await call('clip_marca',{paths:[c.path],fav:null,nome:t.n.value});$('#dlg').close();await render();return aviso(t.n.value.trim()?'Nome salvo.':'O clipe ficou sem nome.')}
   if(t.id==='ibus')return buscaImg();
   if(t.id==='iurl')return usaImg(t.u.value.trim());
   if(t.id==='fic')return salvaFicha(t);
@@ -464,7 +578,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
   if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
-document.addEventListener('input',e=>{if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
+document.addEventListener('input',e=>{if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='c-q'){cq=e.target.value;cn=60;desClips()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
 document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   if(t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
   else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
@@ -528,7 +642,7 @@ async function usaFundo(arq){
 function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===pag?'aria-current="page"':''}>${t}</button>`).join('')}
 async function vai(p){pag=p;f.q='';navega();await render();$('#main').scrollTop=0;$('#main').focus()}
 let nr=0;
-async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;if(pag==='clipes')$$('.cm',m).forEach(x=>olho.observe(x));if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
+async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;if(pag==='clipes'){$$('.cm',m).forEach(x=>olho.observe(x));barraC()}else m.classList.remove('escm');if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
 function player(){
   const t=tocando,p=$('#player');if(!t){p.innerHTML='';return}
   const ic={prev:'M3 2h2v12H3zM14 2v12L6 8z',next:'M11 2h2v12h-2zM2 2l8 6-8 6z',play:'M3 1l11 7-11 7z',pause:'M3 2h4v12H3zM9 2h4v12H9z'};
@@ -540,14 +654,17 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
 (async()=>{
   const L=window.__TAURI__.event.listen;
   await L('now',e=>agora(e.payload));
-  await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select'))return;await render()}));
+  await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select')||pag==='clipes'&&escm)return;await render()}));
   await L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
+  await L('corte',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload.pct+'%';$('span',p).textContent=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${e.payload.pct}%`}});
+  await L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
+  const alvo=async()=>{if(await call('pendente')==='sessao')await A.sessao()};await L('ir',()=>tenta(alvo));
   await L('sug',e=>{sg=e.payload;faixaSug()});
   await L('marquei',e=>{const m=e.payload;aviso(m.kind==='filme'?`${m.title}: visto.`:`${m.title}: marquei ${LER.includes(m.kind)?'o cap.':'o ep.'} ${n1(m.num)}.`)});
   await L('ficha',e=>{const i=item(e.payload);if(i)ficha(i)});
   await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
   await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state');sg=await call('sug')});
-  navega();await tenta(render);faixaUp();faixaSug();
+  navega();await tenta(render);faixaUp();faixaSug();await tenta(alvo);
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
   call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});
 })();

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{atomic::{AtomicU64, Ordering}, Arc, Mutex};
+use std::sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
@@ -35,6 +35,7 @@ pub struct Player {
     /// posicao, duracao e se este video ja foi marcado como visto
     tempo: Mutex<(f64, f64, bool)>,
     busy: Mutex<()>,
+    pausado: AtomicBool,
 }
 
 /* ---------- canal com o mpv ---------- */
@@ -104,7 +105,7 @@ pub fn mpv(a: &App) -> Option<PathBuf> {
 }
 
 /// Primeira vez: baixa o mpv, confere e guarda na pasta de dados.
-fn baixa(app: &AppHandle, a: &App) -> R<PathBuf> {
+pub fn baixa(app: &AppHandle, a: &App) -> R<PathBuf> {
     if let Some(p) = mpv(a) {
         return Ok(p);
     }
@@ -120,7 +121,7 @@ fn baixa(app: &AppHandle, a: &App) -> R<PathBuf> {
         let p = b.len() as u64 * 100 / TAM;
         if p != pct {
             pct = p;
-            let _ = app.emit_to("player", "pl_pct", p);
+            let _ = app.emit("pl_pct", p);
         }
     }
     if update::sha(&b) != SHA {
@@ -306,6 +307,7 @@ fn ouve(app: AppHandle, mut c: Canal) {
                     }
                     t_env = Instant::now();
                 }
+                "pause" => s.pausado.store(v["data"] == true, Ordering::Relaxed),
                 "duration" => s.tempo.lock().unwrap().1 = v["data"].as_f64().unwrap_or(0.0),
                 "eof-reached" if v["data"] == true => {
                     // uma legenda mais comprida que o video deixa a duracao errada: acabou e acabou
@@ -324,6 +326,28 @@ fn ouve(app: AppHandle, mut c: Canal) {
         }
     }
     let _ = app.emit_to("player", "pl", json!({"n": "fechou"}));
+}
+
+/// A obra que esta tocando agora: (obra, episodio, posicao, duracao, pausado).
+pub fn vendo(app: &AppHandle) -> Option<(i64, Option<f64>, f64, f64, bool)> {
+    let s = app.state::<Player>();
+    if s.run.lock().unwrap().is_none() {
+        return None;
+    }
+    let f = s.fila.lock().unwrap().clone();
+    let t = *s.tempo.lock().unwrap();
+    let n = f.videos.get(f.idx)?["num"].as_f64();
+    Some((f.item?, n, t.0, t.1, s.pausado.load(Ordering::Relaxed)))
+}
+
+/// O arquivo aberto agora (o Windows nao deixa apagar).
+pub fn tocando(app: &AppHandle) -> Option<String> {
+    let s = app.state::<Player>();
+    if s.run.lock().unwrap().is_none() {
+        return None;
+    }
+    let f = s.fila.lock().unwrap();
+    f.videos.get(f.idx)?["path"].as_str().map(String::from)
 }
 
 /// Passou de 90% (ou faltam menos de 2 minutos num video comprido): conta como visto.
@@ -348,12 +372,13 @@ fn visto(app: &AppHandle) {
 }
 
 /// So o que os controles usam. O mpv tem comandos que abrem programas, e esses nunca passam.
-const PROPS: [&str; 20] = ["pause", "volume", "mute", "speed", "sid", "aid", "sub-delay", "audio-delay", "sub-scale", "sub-pos", "panscan", "video-aspect-override", "sub-visibility", "sub-ass-override", "af", "time-pos", "alang", "deband", "sub-color", "sub-back-color"];
+const PROPS: [&str; 22] = ["ab-loop-a", "ab-loop-b", "pause", "volume", "mute", "speed", "sid", "aid", "sub-delay", "audio-delay", "sub-scale", "sub-pos", "panscan", "video-aspect-override", "sub-visibility", "sub-ass-override", "af", "time-pos", "alang", "deband", "sub-color", "sub-back-color"];
 
 pub fn comando(app: &AppHandle, args: Value) -> R<Value> {
     let g = |i: usize| args[i].as_str().unwrap_or("");
     let ok = match g(0) {
         "set_property" | "cycle" | "add" => PROPS.contains(&g(1)) && (g(1) != "af" || ["", "dynaudnorm=g=5:f=250:r=0.9:p=0.5"].contains(&g(2))),
+        "get_property" => g(1) == "time-pos",
         "seek" | "sub-seek" | "frame-step" | "frame-back-step" | "screenshot" => true,
         _ => false,
     };

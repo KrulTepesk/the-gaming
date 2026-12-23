@@ -1,4 +1,5 @@
 //! Jogos instalados no PC pela Steam, Epic Games e Battle.net. So le arquivos e registro; nao mexe em nada.
+use crate::sys;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -138,6 +139,62 @@ pub fn scan() -> Vec<Value> {
     v
 }
 
+/// O programa que fica aberto durante o jogo, para contar as horas. Quando o atalho abre so a loja, nao da para saber.
+fn exe_do_jogo(alvo: &str, args: &str) -> Option<String> {
+    let n = base_name(alvo);
+    let (l, a) = (n.to_lowercase(), args.to_lowercase());
+    if l.starts_with("riotclient") {
+        return [("league_of_legends", "League of Legends.exe"), ("valorant", "VALORANT-Win64-Shipping.exe"), ("bacon", "LoR.exe"), ("lion", "Lion-Win64-Shipping.exe")].iter().find(|(p, _)| a.contains(&format!("launch-product={p}"))).map(|x| x.1.into());
+    }
+    let loja = l.contains("launcher") || ["steam.exe", "battle.net.exe", "update.exe", "upc.exe", "ubisoftconnect.exe", "eadesktop.exe", "galaxyclient.exe", "explorer.exe", "cmd.exe"].contains(&l.as_str());
+    (l.ends_with(".exe") && !loja).then(|| n.to_string())
+}
+
+fn titulo_atalho(n: &str) -> String {
+    let mut t = n.trim();
+    for f in [" - Atalho", " - Shortcut", ".exe"] {
+        t = t.strip_suffix(f).unwrap_or(t);
+    }
+    t.trim_start_matches("Atalho para ").replace(['™', '®'], "").trim().to_string()
+}
+
+/// Programas na Area de Trabalho. Pastas, documentos e links de site ficam de fora.
+pub fn area(dirs: &[PathBuf]) -> Vec<Value> {
+    let mut v: Vec<Value> = vec![];
+    for p in dirs.iter().flat_map(|d| ["lnk", "url", "exe"].iter().flat_map(|e| files(d, e))) {
+        let (s, stem) = (p.display().to_string(), p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default());
+        let mut g = json!({"kind": "jogo", "loja": "Área de Trabalho", "title": titulo_atalho(&stem), "path": s, "exe": null});
+        match p.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str() {
+            "url" => {
+                let t = String::from_utf8_lossy(&std::fs::read(&p).unwrap_or_default()).to_string();
+                let Some(u) = t.lines().find_map(|l| l.trim().strip_prefix("URL=")).map(|u| u.trim().to_string()) else { continue };
+                if let Some(id) = u.strip_prefix("steam://rungameid/").filter(|x| x.parse::<u32>().is_ok()) {
+                    g["source"] = json!("steam");
+                    g["source_id"] = json!(id);
+                } else if !["steam://", "com.epicgames.launcher://", "battlenet://"].iter().any(|x| u.starts_with(x)) {
+                    continue;
+                }
+                g["link"] = json!(u);
+            }
+            "lnk" => {
+                let Some((alvo, args)) = sys::atalho(&s) else { continue };
+                // jogo da Microsoft Store nao diz o programa, mas abre
+                if !alvo.is_empty() && !alvo.to_lowercase().ends_with(".exe") {
+                    continue;
+                }
+                g["exe"] = json!(exe_do_jogo(&alvo, &args));
+            }
+            _ => g["exe"] = json!(exe_do_jogo(&s, "")),
+        }
+        if !v.iter().any(|x| x["title"] == g["title"]) {
+            g["icon"] = json!(sys::file_icon(&s));
+            v.push(g);
+        }
+    }
+    v.sort_by_key(|x| x["title"].as_str().unwrap_or("").to_lowercase());
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,5 +245,32 @@ mod tests {
         let t: Vec<&str> = v.iter().filter_map(|g| g["title"].as_str()).collect();
         assert_eq!(t, ["AION 2", "Diablo IV", "Fortnite"]);
         assert_eq!(crate::sys::steam_running().as_deref(), Some("3393110"));
+    }
+    #[test]
+    fn programa_do_atalho() {
+        let e = |a: &str, b: &str| exe_do_jogo(a, b);
+        assert_eq!(e(r"C:\Riot Games\Riot Client\RiotClientServices.exe", "--launch-product=league_of_legends --launch-patchline=live").as_deref(), Some("League of Legends.exe"));
+        assert_eq!(e(r"C:\Riot Games\Riot Client\RiotClientServices.exe", ""), None);
+        assert_eq!(e(r"D:\Jogos\Hades\Hades.exe", "").as_deref(), Some("Hades.exe"));
+        assert_eq!(e(r"C:\Battle.net\Battle.net Launcher.exe", ""), None);
+        assert_eq!(titulo_atalho("Hades - Atalho"), "Hades");
+    }
+    /// No Windows: atalhos de verdade, criados em lojas.ps1 na pasta TG_AREA.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn area_de_verdade() {
+        sys::init();
+        let v = area(&[PathBuf::from(std::env::var("TG_AREA").unwrap())]);
+        for x in &v {
+            println!("area {} | {} | {} | icone {}", x["title"], x["exe"], x["link"], x["icon"].as_str().map(|i| i.len()).unwrap_or(0));
+        }
+        let a = |t: &str| v.iter().find(|x| x["title"] == t).unwrap_or_else(|| panic!("falta {t}"));
+        assert_eq!(a("League of Legends")["exe"], "League of Legends.exe");
+        assert_eq!(a("Bloco ção")["exe"], "notepad.exe");
+        assert!(a("Bloco ção")["icon"].as_str().unwrap().len() > 300);
+        assert_eq!(a("Hades")["source_id"], "1145360");
+        assert_eq!(v.len(), 3, "site, pasta e documento ficam de fora");
+        assert!(sys::open_file(a("Bloco ção")["path"].as_str().unwrap()));
     }
 }

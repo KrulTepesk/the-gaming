@@ -1,5 +1,21 @@
 [
   {
+    "versao": "0.7.0",
+    "data": "2026-12-23",
+    "titulo": "Cortar clipes, pasta única e status no Discord",
+    "itens": [
+      {"tipo": "novo", "texto": "Cortar: no player, marque o começo e o fim da jogada. O vídeo sai no tamanho que cabe no Discord e já fica copiado, é só dar Ctrl+V."},
+      {"tipo": "novo", "texto": "Jogos da Área de Trabalho: em Jogos, escolha os atalhos e abra tudo pelo app. Também dá para escolher o atalho na ficha do jogo."},
+      {"tipo": "novo", "texto": "Juntar num vídeo: escolha vários clipes e faça uma montagem."},
+      {"tipo": "novo", "texto": "Clipes com estrela, nome e busca. Em Liberar espaço, você separa os antigos e manda para a Lixeira."},
+      {"tipo": "novo", "texto": "Ao fechar um jogo, um aviso mostra quanto tempo você jogou e abre os clipes novos."},
+      {"tipo": "novo", "texto": "Pasta dos baixados: mostre onde você baixa animes, séries, filmes e mangás, e o app liga cada arquivo à ficha certa."},
+      {"tipo": "novo", "texto": "Chegou um episódio ou capítulo na pasta: o app avisa, e ele aparece em Hoje, pronto para abrir."},
+      {"tipo": "novo", "texto": "Mostrar no Discord o que você está vendo ou lendo, com a capa. Ligue em Ajustes."},
+      {"tipo": "correcao", "texto": "Salvar a ficha de um jogo da Epic Games ou da Battle.net estragava o link dele. Os que já tinham estragado foram consertados."}
+    ]
+  },
+  {
     "versao": "0.6.3",
     "data": "2026-12-23",
     "titulo": "Miniaturas dos clipes na hora",

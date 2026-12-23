@@ -12,6 +12,7 @@ function Foto($nome) {
 }
 function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$env:TG_DIR\dados.db',timeout=20);r=c.execute(sys.argv[1]).fetchall();c.commit();print(json.dumps(r))" $sql }
 
+$env:TG_TESTE_SEG = '3'
 $p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'a janela abre e carrega' { Pronta } 120
 $p.CloseMainWindow() | Out-Null; Start-Sleep 4
@@ -34,4 +35,8 @@ Start-Sleep 4; Foto 'janela'
 if ($s -eq '[]') { throw 'Nao contou o jogo aberto' }
 if ($i -notlike '*data:image/png*') { throw 'Nao pegou o icone do programa' }
 $m = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id }; Write-Host "memoria do programa: $([math]::Round($m.WorkingSetSize/1MB)) MB"
+# fechou o jogo: faz o resumo
+Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+Espera 'resumo ao fechar o jogo' { (Banco "SELECT v FROM settings WHERE k='sessao'") -like '*AION 2*' } 40
+$env:TG_TESTE_SEG = $null
 $jogo, $musica, $p | Stop-Process -Force -ErrorAction SilentlyContinue

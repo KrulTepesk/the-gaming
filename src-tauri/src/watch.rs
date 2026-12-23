@@ -81,6 +81,7 @@ struct Cur {
     secs: f64,
     last: i64,
     alvo: Option<(i64, f64)>, // (temporada, numero) que vai propor
+    num: Option<f64>,
 }
 
 #[derive(Default)]
@@ -112,10 +113,11 @@ impl Watcher {
                     Some(n) => Some((h.season.unwrap_or(s), n)),
                     None => db::next(i, 1.0).map(|x| (x.0, x.1)),
                 };
-                Cur { secs: 0.0, last: now, alvo }
+                Cur { secs: 0.0, last: now, num: alvo.map(|x| x.1), alvo }
             });
             e.secs += dt.clamp(0.0, 10.0);
             e.last = now;
+            *crate::discord::NAVEGADOR.lock().unwrap() = Some((h.id, e.num, std::time::Instant::now()));
             let Some((as_, an)) = e.alvo else { continue };
             let ja = (s, p) >= (as_, an);
             let mins = i["minutes"].as_f64().filter(|m| *m > 0.0);

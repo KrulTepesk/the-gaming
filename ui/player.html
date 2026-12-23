@@ -10,7 +10,7 @@
 <div id="fim" hidden><p>A seguir</p><b></b><div><button class="b txt p" id="fja">Assistir agora</button><button class="b txt" id="fnao">Ficar aqui</button></div></div>
 <aside id="painel" class="c" hidden></aside>
 <footer class="c">
-  <div id="tl"><div class="tr"><i id="tb"></i><i id="tp"></i><span id="tcap"></span></div><input id="ti" type="range" min="0" max="1000" step="1" value="0" aria-label="Posição no vídeo"><output id="tt"></output></div>
+  <div id="tl"><div class="tr"><i id="tb"></i><i id="tp"></i><span id="tcap"></span></div><span id="tcort" hidden></span><input id="ti" type="range" min="0" max="1000" step="1" value="0" aria-label="Posição no vídeo"><output id="tt"></output></div>
   <div class="bar">
     <button class="b" data-a="ant" id="bant" title="Anterior (Shift+P)" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button>
     <button class="b g" data-a="play" id="bplay" title="Pausar (Espaço)" aria-label="Tocar ou pausar"></button>
@@ -20,6 +20,7 @@
     <button class="b" data-a="mudo" id="bvol" title="Mudo (M)" aria-label="Tirar ou voltar o som"></button><input id="vol" type="range" min="0" max="150" value="100" aria-label="Volume">
     <span id="tempo"></span>
     <span class="esp"></span>
+    <button class="b txt" data-p="co" id="bco" title="Cortar (T)" hidden>Cortar</button>
     <button class="b txt" data-p="ep" id="bep">Episódios</button>
     <button class="b txt" data-p="leg">Legenda</button>
     <button class="b txt" data-p="aud">Áudio</button>

@@ -83,4 +83,28 @@ ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1920x1080:r=60:d=10' -vf noise=alls=1
 ffmpeg -v error -y -stream_loop 5 -i "$t\dez.mp4" -c copy "$t\um.mp4"
 $env:TG_MEDE = "$t\um.mp4"; $env:TG_MPV = "$env:TG_DIR\player\mpv.exe"
 Push-Location src-tauri; cargo test --locked --release -- --ignored mede --nocapture 2>&1 | Select-String 'mpv ' | Out-Host; Pop-Location; $global:LASTEXITCODE = 0
+
+# cortar, diminuir e juntar com o mpv do Windows; Lixeira; canal do Discord
+$env:TG_CORTE = "$t\corte"; New-Item -ItemType Directory -Force $env:TG_CORTE | Out-Null
+ffmpeg -v error -y -stream_loop 5 -i "$t\dez.mp4" -f lavfi -i 'sine=440:d=60' -map 0:v -map 1:a -c:v copy -c:a aac -t 60 "$env:TG_CORTE\um.mp4"
+ffmpeg -v error -y -i "$t\dez.mp4" -f lavfi -i 'sine=440:d=10' -f lavfi -i 'sine=880:d=10' -map 0:v -map 1:a -map 2:a -c:v copy -c:a aac "$env:TG_CORTE\dois.mp4"
+ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$env:TG_CORTE\mudo.mp4"
+ffmpeg -v error -y -f lavfi -i 'testsrc=s=2560x1080:r=60:d=5' -f lavfi -i 'sine=880:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac "$env:TG_CORTE\largo.mp4"
+$env:TG_AREA = "$t\area"; New-Item -ItemType Directory -Force "$env:TG_AREA\pasta" | Out-Null; $ws = New-Object -ComObject WScript.Shell
+foreach ($x in @('League of Legends', "$env:TEMP\RiotClientServices.exe", '--launch-product=league_of_legends --launch-patchline=live'), @("Bloco $([char]0xE7)$([char]0xE3)o - Atalho", "$env:WINDIR\System32\notepad.exe", ''), @('Pasta', "$env:TG_AREA\pasta", ''), @('Documento', "$t\l.srt", '')) { $a = $ws.CreateShortcut("$env:TG_AREA\atalho.lnk"); $a.TargetPath = $x[1]; $a.Arguments = $x[2]; $a.Save(); Move-Item "$env:TG_AREA\atalho.lnk" "$env:TG_AREA\$($x[0]).lnk" }
+"[InternetShortcut]`r`nURL=steam://rungameid/1145360" | Set-Content "$env:TG_AREA\Hades.url"; "[InternetShortcut]`r`nURL=https://exemplo.com" | Set-Content "$env:TG_AREA\Site.url"
+$env:TG_DISCORD = '\\.\pipe\tsdisc-'; $dl = "$t\disc.txt"; $dj = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', '.github/discord.ps1', $dl -PassThru -NoNewWindow
+Espera 'o Discord de mentira esta no ar' { Test-Path $dl } 30
+Push-Location src-tauri; $sai = cargo test --locked --release -- --ignored _de_verdade --nocapture --test-threads=1 2>&1; $cod = $LASTEXITCODE; Pop-Location
+$sai | Select-String 'corte |area |ok$|panicked|assert|left|right|test ' | Out-Host; Get-Content $dl | Out-Host
+if ($cod) { $sai | Select-Object -Last 40 | Out-Host; throw 'O corte, a Lixeira ou o Discord falhou' }
+if (-not (Get-Process notepad -ErrorAction SilentlyContinue)) { throw 'O atalho nao abriu o programa' }; Get-Process notepad | Stop-Process -Force; Write-Host 'ok: atalho da Area de Trabalho abre o programa'
+$env:TG_AREA = $null
+$dj | Stop-Process -Force -ErrorAction SilentlyContinue
+$lx = (New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name }; Write-Host "na Lixeira: $lx"
+if (-not ($lx -like 'tsuzuku lixeira*')) { throw 'O arquivo nao foi para a Lixeira' }; Write-Host 'ok: apagar manda para a Lixeira'
+
+# clicar em Assistir no aviso do Windows abre o episodio
+Start-Process ./Tsuzuku.exe -ArgumentList '--aviso', "the-gaming:assistir/$((Banco "SELECT id FROM items WHERE title='Yamato'").Trim('[', ']'))" -Wait
+Espera 'o aviso abre o episodio' { [K]::Acha('Yamato - Ep. 2 - Tsuzuku') -ne [IntPtr]::Zero } 30
 $p | Stop-Process -Force; Start-Sleep 1

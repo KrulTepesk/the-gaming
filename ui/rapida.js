@@ -13,7 +13,7 @@ function pinta(){
 }
 const fecha=()=>call('fecha_rapida');
 async function abre(i){
-  if(i.local)await call('assistir',{id:i.id,path:null});else if(LER.includes(i.kind)&&/^https?:/i.test(i.link||''))await call('ler',{id:i.id});else if(i.link)await call('open_url',{url:i.link});else await call('abre_ficha',{id:i.id});
+  if(i.kind==='jogo'&&(i.link||i.abre))await call('jogar',{id:i.id});else if(i.local)await call('assistir',{id:i.id,path:null});else if(LER.includes(i.kind)&&/^https?:/i.test(i.link||''))await call('ler',{id:i.id});else if(i.link)await call('open_url',{url:i.link});else await call('abre_ficha',{id:i.id});
   fecha();
 }
 async function mais(i){const p=proximo(i);if(!p||i.kind==='jogo')return;await call('bump',{id:i.id,...p});its=await call('items');vis=vis.map(x=>its.find(y=>y.id===x.id)).filter(Boolean);pinta();aviso(`${i.title}: ${onde({...i,...p}).toLowerCase()}`)}

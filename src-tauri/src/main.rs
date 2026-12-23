@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
+mod baixados;
+mod corte;
 mod db;
+mod discord;
 mod extras;
 mod local;
 mod mal;
@@ -160,6 +163,87 @@ async fn pc_games() -> R<Vec<Value>> {
     .await
 }
 
+fn areas(app: &AppHandle) -> Vec<std::path::PathBuf> {
+    if let Ok(p) = std::env::var("TG_AREA") {
+        return vec![p.into()];
+    }
+    // os atalhos que valem para todos os usuarios ficam na Area de Trabalho publica
+    app.path().desktop_dir().ok().into_iter().chain(std::env::var("PUBLIC").ok().map(|p| std::path::Path::new(&p).join("Desktop"))).collect()
+}
+
+#[tauri::command]
+async fn area_trabalho(app: AppHandle) -> R<Vec<Value>> {
+    bg(move || {
+        sys::init();
+        let mut v = stores::area(&areas(&app));
+        let ids: Vec<i64> = v.iter().filter_map(|g| g["source_id"].as_str()?.parse().ok()).collect();
+        if !ids.is_empty() {
+            let caps = api::steam_covers(&ids);
+            for g in &mut v {
+                if let Some(c) = g["source_id"].as_str().and_then(|x| x.parse().ok()).and_then(|i: i64| caps.get(&i)) {
+                    g["cover"] = json!(c);
+                }
+            }
+        }
+        Ok(v)
+    })
+    .await
+}
+
+/// Liga o jogo a um atalho da Area de Trabalho (`path`), a um programa escolhido na janela do Windows, ou desliga.
+/// O app guarda uma copia do atalho: apagar o da Area de Trabalho nao atrapalha. Devolve false se a pessoa cancelou.
+#[tauri::command]
+async fn jogo_atalho(app: AppHandle, s: State<'_, App>, id: i64, path: Option<String>, tirar: bool) -> R<bool> {
+    let a = s.inner().clone();
+    bg(move || {
+        let (mut abre, mut exe) = (None, None);
+        if let Some(p) = path {
+            sys::init();
+            let g = stores::area(&areas(&app)).into_iter().find(|g| g["path"] == json!(p)).ok_or("Esse atalho não está mais na Área de Trabalho.")?;
+            exe = g["exe"].as_str().map(String::from);
+            let e2 = std::path::Path::new(&p).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            abre = Some(if e2 == "exe" { p } else {
+                let d = a.dir.join("atalhos");
+                std::fs::create_dir_all(&d).map_err(e)?;
+                let c = d.join(format!("{id}.{e2}"));
+                std::fs::copy(&p, &c).map_err(|_| "Não consegui guardar o atalho.")?;
+                c.display().to_string()
+            });
+        } else if !tirar {
+            let Some(p) = escolhe(&app, "Qual é o programa do jogo?", false, &["exe"]) else { return Ok(false) };
+            if !p.to_lowercase().ends_with(".exe") {
+                return Err("Escolha o programa do jogo, um arquivo .exe.".into());
+            }
+            exe = std::path::Path::new(&p).file_name().map(|x| x.to_string_lossy().to_string());
+            abre = Some(p);
+        }
+        a.db.lock().unwrap().execute("UPDATE items SET abre=?2, exe=CASE WHEN COALESCE(exe,'')='' THEN COALESCE(?3,exe) ELSE exe END WHERE id=?1 AND kind='jogo'", params![id, abre, exe]).map_err(e)?;
+        let _ = app.emit("changed", ());
+        Ok(true)
+    })
+    .await
+}
+
+/// Abre o jogo: pelo atalho que a pessoa marcou ou, sem ele, pelo link da loja.
+#[tauri::command]
+async fn jogar(s: State<'_, App>, id: i64) -> R<()> {
+    let a = s.inner().clone();
+    bg(move || {
+        let (abre, link): (Option<String>, Option<String>) = a.db.lock().unwrap().query_row("SELECT abre, link FROM items WHERE id=?1 AND kind='jogo'", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "Esse jogo saiu da estante.")?;
+        if let Some(p) = abre.filter(|p| [".lnk", ".url", ".exe"].iter().any(|x| p.to_lowercase().ends_with(x))) {
+            if std::path::Path::new(&p).is_file() {
+                sys::init();
+                return if sys::open_file(&p) { Ok(()) } else { Err("O Windows não abriu o jogo. Ele ainda está instalado?".into()) };
+            }
+            if link.is_none() {
+                return Err("Não achei mais o programa desse jogo. Escolha de novo na ficha.".into());
+            }
+        }
+        open_url(link.ok_or("Escolha na ficha como abrir esse jogo.")?)
+    })
+    .await
+}
+
 /// Imagens da internet para a pessoa escolher.
 #[tauri::command]
 async fn find_images(kind: String, q: String, artist: String) -> R<Vec<Value>> {
@@ -225,6 +309,7 @@ async fn clipes(app: AppHandle, s: State<'_, App>) -> R<Value> {
         let mut l = local::clipes(&fontes, v); // sem segurar o banco enquanto le o disco
         let c = a.db.lock().unwrap();
         local::por_jogo(&c, &mut l, &mapa(&c, "clip_alias"), &mapa(&c, "clip_mover"));
+        local::com_nome(&c, &mut l);
         Ok(json!({"fontes": fontes, "clipes": l}))
     })
     .await
@@ -268,7 +353,7 @@ async fn clip_pasta(app: AppHandle, s: State<'_, App>, id: String, tirar: Option
                 l.retain(|x| *x != p);
                 db::set_setting(&c, "clip_extras", &json!(l).to_string()).map_err(e)?;
             } else {
-                db::set_setting(&c, if id == "discord" { "clip_discord" } else { "clip_nvidia" }, "").map_err(e)?;
+                db::set_setting(&c, match id.as_str() { "discord" => "clip_discord", "tsuzuku" => "clip_tsuzuku", _ => "clip_nvidia" }, "").map_err(e)?;
             }
             return Ok(true);
         }
@@ -277,6 +362,7 @@ async fn clip_pasta(app: AppHandle, s: State<'_, App>, id: String, tirar: Option
         match id.as_str() {
             "nvidia" => db::set_setting(&c, "clip_nvidia", &p),
             "discord" => db::set_setting(&c, "clip_discord", &p),
+            "tsuzuku" => db::set_setting(&c, "clip_tsuzuku", &p),
             _ => {
                 let mut l: Vec<String> = db::setting(&c, "clip_extras").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
                 if !l.contains(&p) {
@@ -289,6 +375,133 @@ async fn clip_pasta(app: AppHandle, s: State<'_, App>, id: String, tirar: Option
         Ok(true)
     })
     .await
+}
+
+/// Nome e estrela de um ou mais clipes. `nome` vazio tira o nome.
+#[tauri::command]
+fn clip_marca(s: State<App>, paths: Vec<String>, fav: Option<bool>, nome: Option<String>) -> R<()> {
+    let mut c = s.db.lock().unwrap();
+    let t = c.transaction().map_err(e)?;
+    for p in paths {
+        let Ok(m) = std::fs::metadata(&p) else { continue };
+        let k = local::clip_chave(&p, m.len());
+        t.execute("INSERT OR IGNORE INTO clips(key) VALUES(?1)", [&k]).map_err(e)?;
+        if let Some(f) = fav {
+            t.execute("UPDATE clips SET fav=?2 WHERE key=?1", params![k, f as i64]).map_err(e)?;
+        }
+        if let Some(n) = &nome {
+            let n: String = n.trim().chars().take(120).collect();
+            t.execute("UPDATE clips SET nome=NULLIF(?2,'') WHERE key=?1", params![k, n]).map_err(e)?;
+        }
+        t.execute("DELETE FROM clips WHERE key=?1 AND nome IS NULL AND fav=0", [&k]).map_err(e)?;
+    }
+    t.commit().map_err(e)
+}
+
+/// So clipes que estao nas pastas de clipes podem ir para a Lixeira. Devolve quantos foram e quantos ficaram.
+#[tauri::command]
+async fn clip_apaga(app: AppHandle, s: State<'_, App>, paths: Vec<String>) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let v = videos_dir(&app);
+        let f = local::fontes(&a.db.lock().unwrap(), v.clone());
+        let tem: std::collections::HashSet<String> = local::clipes(&f, v).iter().filter_map(|x| x["path"].as_str().map(String::from)).collect();
+        let aberto = player::tocando(&app);
+        let l: Vec<String> = paths.iter().filter(|p| tem.contains(*p) && aberto.as_ref() != Some(p)).cloned().collect();
+        if l.is_empty() {
+            return Err(if aberto.is_some() { "Feche o clipe no player antes de apagar." } else { "Esses clipes não estão mais aí." }.into());
+        }
+        let r = sys::lixeira(&l);
+        let foram = l.iter().filter(|p| !std::path::Path::new(p).exists()).count();
+        if foram == 0 {
+            r?;
+            return Err("O Windows não mandou nenhum clipe para a Lixeira.".into());
+        }
+        Ok(json!({"foram": foram, "ficaram": paths.len() - foram}))
+    })
+    .await
+}
+
+/* ---------- cortar e juntar ---------- */
+
+#[tauri::command]
+async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, nome: String, jogo: String) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || corte::faz(&app, &a, partes, limite, mudo, nome, jogo)).await
+}
+#[tauri::command]
+fn corta_para(app: AppHandle) {
+    corte::para(&app)
+}
+
+/* ---------- a pasta dos baixados ---------- */
+
+fn pastas_clipes(app: &AppHandle, a: &App) -> Vec<std::path::PathBuf> {
+    let v = videos_dir(app);
+    let l = local::fontes(&a.db.lock().unwrap(), v.clone());
+    // a pasta Videos inteira pode ser a do NVIDIA App, e nela tambem cabe anime
+    l.iter().filter_map(|f| f["pasta"].as_str().map(std::path::PathBuf::from)).filter(|p| Some(p) != v.as_ref()).collect()
+}
+
+/// Olha as pastas e avisa do que chegou.
+fn olha_baixados(app: &AppHandle, a: &App) -> R<()> {
+    let av = baixados::procura(a, &pastas_clipes(app, a))?;
+    if av.is_empty() {
+        return Ok(());
+    }
+    if db::setting(&a.db.lock().unwrap(), "av_baixado").as_deref() != Some("0") {
+        for (id, t, x, ler) in av.iter().take(3) {
+            sys::toast_botao(t, x, &format!("assistir/{id}"), Some((if *ler { "Ler" } else { "Assistir" }, &format!("assistir/{id}"))));
+        }
+        if av.len() > 3 {
+            sys::toast("Baixados", &format!("E mais {} obras com arquivo novo. Veja em Hoje.", av.len() - 3));
+        }
+    }
+    let _ = app.emit("changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+fn baixados_ver(s: State<App>) -> Value {
+    baixados::estado(&s.db.lock().unwrap())
+}
+#[tauri::command]
+fn prontos(s: State<App>) -> Vec<Value> {
+    baixados::prontos(&s.db.lock().unwrap())
+}
+/// Sem `tirar`, abre a janela para escolher. Devolve null se a pessoa cancelou.
+#[tauri::command]
+async fn baixados_pasta(app: AppHandle, s: State<'_, App>, tirar: Option<String>) -> R<Option<Value>> {
+    let a = s.inner().clone();
+    bg(move || {
+        let p = if tirar.is_none() { let Some(p) = escolhe(&app, "Onde ficam os seus baixados?", true, &[]) else { return Ok(None) }; Some(p) } else { None };
+        baixados::muda_pasta(&a.db.lock().unwrap(), p.as_deref(), tirar.as_deref())?;
+        olha_baixados(&app, &a)?;
+        let _ = app.emit("changed", ());
+        Ok(Some(baixados::estado(&a.db.lock().unwrap())))
+    })
+    .await
+}
+/// Diz de qual obra e o grupo (0 = ignorar) e olha de novo. Sem `chave`, so olha; com `voltar`, mostra os ignorados.
+#[tauri::command]
+async fn baixados_liga(app: AppHandle, s: State<'_, App>, chave: Option<String>, id: Option<i64>, voltar: bool) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        if chave.is_some() || voltar {
+            baixados::liga(&a.db.lock().unwrap(), chave.as_deref(), id)?;
+        }
+        olha_baixados(&app, &a)?;
+        Ok(baixados::estado(&a.db.lock().unwrap()))
+    })
+    .await
+}
+
+/* ---------- status no Discord ---------- */
+
+#[tauri::command]
+async fn discord_liga(s: State<'_, App>, id: Option<String>) -> R<()> {
+    let a = s.inner().clone();
+    bg(move || discord::ligar(&a, id)).await
 }
 
 #[tauri::command]
@@ -370,7 +583,7 @@ async fn local_lista(s: State<'_, App>, id: i64) -> R<Value> {
 
 /// Abre no player ou no leitor. Sem `path`, continua de onde parou; sem `id`, e um video solto.
 #[tauri::command]
-async fn assistir(app: AppHandle, s: State<'_, App>, id: Option<i64>, path: Option<String>, lista: Option<Vec<String>>, titulo: Option<String>) -> R<()> {
+async fn assistir(app: AppHandle, s: State<'_, App>, id: Option<i64>, path: Option<String>, lista: Option<Vec<String>>, nomes: Option<Vec<String>>, titulo: Option<String>) -> R<()> {
     let a = s.inner().clone();
     bg(move || {
         let Some(id) = id else {
@@ -379,14 +592,21 @@ async fn assistir(app: AppHandle, s: State<'_, App>, id: Option<i64>, path: Opti
                 Some(p) => p,
                 None => match escolhe(&app, "Abrir um vídeo", false, &local::VIDEO) { Some(p) => p, None => return Ok(()) },
             };
+            let ap: std::collections::HashMap<String, String> = lista.iter().flatten().cloned().zip(nomes.into_iter().flatten()).collect();
             let l: Vec<String> = lista.filter(|l| l.contains(&path)).unwrap_or_else(|| vec![path.clone()]);
             let l: Vec<String> = l.into_iter().filter(|p| local::is_video(std::path::Path::new(p))).collect();
             let idx = l.iter().position(|p| *p == path).ok_or("Esse arquivo não é um vídeo.")?;
-            return player::abre(&app, player::Fila { titulo: titulo.unwrap_or_else(|| nome(&path)), videos: l.iter().map(|p| json!({"path": p, "nome": nome(p)})).collect(), idx, kind: "clipe".into(), item: None });
+            return player::abre(&app, player::Fila { titulo: titulo.unwrap_or_else(|| nome(&path)), videos: l.iter().map(|p| json!({"path": p, "nome": ap.get(p).cloned().unwrap_or_else(|| nome(p))})).collect(), idx, kind: "clipe".into(), item: None });
         };
+        abre_obra(&app, &a, id, path)
+    })
+    .await
+}
+
+fn abre_obra(app: &AppHandle, a: &App, id: i64, path: Option<String>) -> R<()> {
         let (kind, title, l, prox) = {
             let c = a.db.lock().unwrap();
-            let (k, t): (String, String) = c.query_row("SELECT kind, title FROM items WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+            let (k, t): (String, String) = c.query_row("SELECT kind, title FROM items WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "Essa obra saiu da estante.")?;
             let l = local::lista(&c, id)?;
             let p = local::proximo(&c, id, &l);
             (k, t, l, p)
@@ -394,15 +614,25 @@ async fn assistir(app: AppHandle, s: State<'_, App>, id: Option<i64>, path: Opti
         let idx = path.and_then(|p| l.iter().position(|x| x["path"] == json!(p))).unwrap_or(prox);
         let v = l.get(idx).ok_or("Escolha antes a pasta ou o arquivo dessa obra.")?;
         match v["tipo"].as_str() {
-            Some("video") => player::abre(&app, player::Fila { item: Some(id), titulo: title, kind, videos: l, idx }),
+            Some("video") => player::abre(app, player::Fila { item: Some(id), titulo: title, kind, videos: l, idx }),
             Some("fora") => { sys::open(v["path"].as_str().unwrap_or("")); Ok(()) }
-            _ => mangapc(&app, id, title, kind, l, idx),
+            _ => mangapc(app, id, title, kind, l, idx),
         }
-    })
-    .await
 }
 
 /* ---------- player ---------- */
+
+/// O player abre ja com o painel de cortar.
+static CORTAR: AtomicBool = AtomicBool::new(false);
+#[tauri::command]
+fn pl_cortar(app: AppHandle, abrir: bool) -> bool {
+    if abrir {
+        CORTAR.store(true, Ordering::SeqCst);
+        let _ = app.emit_to("player", "pl_cortar", ());
+        return true;
+    }
+    CORTAR.swap(false, Ordering::SeqCst)
+}
 
 #[tauri::command]
 async fn pl_inicia(app: AppHandle, s: State<'_, App>) -> R<()> {
@@ -619,7 +849,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover','baixados_alias','baixados_sobra','baixados_lidas') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -943,6 +1173,68 @@ fn show(app: &AppHandle) {
         .build();
 }
 
+/// Para onde ir quando a janela abrir por um aviso. A pagina pergunta e a resposta vale uma vez.
+static ALVO: Mutex<Option<String>> = Mutex::new(None);
+#[tauri::command]
+fn pendente() -> Option<String> {
+    ALVO.lock().unwrap().take()
+}
+
+/// Clique num aviso do Windows: "the-gaming:marcar/CODIGO", "assistir/OBRA", "sessao" ou "abrir".
+fn aviso_clicado(app: &AppHandle, alvo: &str) {
+    let a = app.state::<App>().inner().clone();
+    let alvo = alvo.trim_end_matches('/');
+    if let Some(k) = alvo.strip_prefix("marcar/") {
+        // vale so para a pergunta que esta aberta agora
+        let _ = answer_sug(app, &a, k, true);
+    } else if let Some(id) = alvo.strip_prefix("assistir/").and_then(|x| x.parse::<i64>().ok()) {
+        let h = app.clone();
+        std::thread::spawn(move || if let Err(x) = abre_obra(&h, &a, id, None) {
+            show(&h);
+            sys::toast("Não deu para abrir", &x);
+        });
+    } else {
+        if alvo == "sessao" {
+            *ALVO.lock().unwrap() = Some("sessao".into());
+        }
+        show(app);
+        let _ = app.emit("ir", ());
+    }
+}
+
+/// O jogo fechou: conta quanto tempo durou e quais clipes ficaram.
+fn resumo(app: AppHandle, a: App, id: i64, ini: i64, fim: i64) {
+    let teste = std::env::var("TG_TESTE_SEG").is_ok();
+    // o ultimo clipe demora um pouco para terminar de ser gravado
+    std::thread::sleep(Duration::from_secs(if teste { 2 } else { 20 }));
+    let v = videos_dir(&app);
+    let f = local::fontes(&a.db.lock().unwrap(), v.clone());
+    let mut l = local::clipes(&f, v);
+    let (titulo, seg, on) = {
+        let c = a.db.lock().unwrap();
+        local::por_jogo(&c, &mut l, &mapa(&c, "clip_alias"), &mapa(&c, "clip_mover"));
+        let Ok(t) = c.query_row("SELECT title FROM items WHERE id=?1", [id], |r| r.get::<_, String>(0)) else { return };
+        let s: f64 = c.query_row("SELECT seconds FROM sessions WHERE item=?1 AND ts>=?2-15 ORDER BY id DESC LIMIT 1", [id, ini], |r| r.get(0)).unwrap_or((fim - ini) as f64);
+        (t, s, db::setting(&c, "resumo").as_deref() != Some("0"))
+    };
+    let n = l.iter().filter(|x| x["item"] == id && x["fonte"] != "tsuzuku" && x["ts"].as_i64().unwrap_or(0) >= ini - 30).count();
+    if n == 0 && seg < 300.0 && !teste {
+        return;
+    }
+    let _ = db::set_setting(&a.db.lock().unwrap(), "sessao", &json!({"item": id, "titulo": titulo, "ini": ini, "fim": fim, "seg": seg, "clipes": n}).to_string());
+    let _ = app.emit("changed", ());
+    if on {
+        let m = (seg / 60.0).round() as i64;
+        let t = if m >= 60 { format!("{} h{}", m / 60, if m % 60 > 0 { format!(" {} min", m % 60) } else { String::new() }) } else { format!("{} min", m.max(1)) };
+        let (corpo, bt) = match n {
+            0 => (format!("Você jogou {t}."), None),
+            1 => (format!("Você jogou {t} e gravou 1 clipe."), Some(("Ver o clipe", "sessao"))),
+            _ => (format!("Você jogou {t} e gravou {n} clipes."), Some(("Ver os clipes", "sessao"))),
+        };
+        sys::toast_botao(&titulo, &corpo, if n > 0 { "sessao" } else { "abrir" }, bt);
+    }
+}
+
 /// Miniaturas dos clipes prontas antes de abrir a aba: ao abrir o app, a cada 2 min e quando a aba abre.
 fn adianta_minis(app: AppHandle, a: App) {
     let (mut ultima, mut ruins) = (None::<Instant>, Default::default());
@@ -967,6 +1259,8 @@ fn watch(app: AppHandle, a: App) {
     let mal_busy = Arc::new(AtomicBool::new(false));
     let img_busy = Arc::new(AtomicBool::new(false));
     let mut game: Option<i64> = None;
+    let mut game_ini = 0;
+    let (mut t_baix, baix) = (None::<Instant>, Arc::new(AtomicBool::new(false)));
     let mut cover_for = String::new();
     let mut cover: Option<String> = None;
     let mut cover_try = 0;
@@ -986,6 +1280,11 @@ fn watch(app: AppHandle, a: App) {
             let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
             local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
             if g != game {
+                if let Some(id) = game {
+                    let (h, a, ini) = (app.clone(), a.clone(), game_ini);
+                    std::thread::spawn(move || resumo(h, a, id, ini, now));
+                }
+                game_ini = now;
                 game = g;
                 let sem: Option<String> = g.and_then(|id| c.query_row("SELECT exe FROM items WHERE id=?1 AND icon IS NULL", [id], |r| r.get(0)).ok());
                 drop(c);
@@ -994,6 +1293,15 @@ fn watch(app: AppHandle, a: App) {
                 }
                 let _ = app.emit("changed", ());
             }
+        }
+
+        if passed(&t_baix, if std::env::var("TG_TESTE_SEG").is_ok() { 4 } else { 180 }) && !baix.swap(true, Ordering::SeqCst) {
+            t_baix = Some(Instant::now());
+            let (h, a, b) = (app.clone(), a.clone(), baix.clone());
+            std::thread::spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| olha_baixados(&h, &a)));
+                b.store(false, Ordering::SeqCst);
+            });
         }
 
         reader::tick(&app, &a, dt);
@@ -1112,13 +1420,7 @@ fn main() {
     update::wait_arg();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            // botao "Marcar" do aviso: vale so para a pergunta que esta aberta agora
-            if let Some(k) = args.iter().find_map(|x| x.strip_prefix("the-gaming:marcar/")) {
-                let a = app.state::<App>().inner().clone();
-                let _ = answer_sug(app, &a, k.trim_end_matches('/'), true);
-            } else {
-                show(app)
-            }
+            aviso_clicado(app, args.iter().find_map(|x| x.strip_prefix("the-gaming:")).unwrap_or("abrir"));
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, ev| {
             if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
@@ -1129,6 +1431,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
+            area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
@@ -1172,6 +1475,7 @@ fn main() {
             app.manage(player::Player::default());
             app.manage(local::Manga::default());
             app.manage(MangaPc::default());
+            app.manage(Arc::new(corte::Corte::default()));
             let (k, tel) = {
                 let c = a.db.lock().unwrap();
                 (db::setting(&c, "atalho").unwrap_or(ATALHO.into()), db::setting(&c, "tel").as_deref() == Some("1"))
@@ -1202,11 +1506,16 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            if !std::env::args().any(|x| x == "--bandeja") {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(x) = args.iter().find_map(|x| x.strip_prefix("the-gaming:")).filter(|x| !x.starts_with("marcar/")) {
+                aviso_clicado(&h, x);
+            } else if !args.iter().any(|x| x == "--bandeja") {
                 show(&h);
             }
             let (h2, a2) = (h.clone(), a.clone());
             std::thread::spawn(move || adianta_minis(h2, a2));
+            let (h2, a2) = (h.clone(), a.clone());
+            std::thread::spawn(move || discord::roda(h2, a2));
             std::thread::spawn(move || watch(h, a));
             Ok(())
         })

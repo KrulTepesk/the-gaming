@@ -95,7 +95,12 @@ pub fn numero(arquivo: &str, pasta: &str, ler: bool) -> (Option<i64>, Option<f64
 /// Arquivos da obra, em ordem, com o que ja foi visto.
 pub fn lista(c: &Connection, id: i64) -> R<Vec<Value>> {
     let (kind, local): (String, Option<String>) = c.query_row("SELECT kind, local FROM items WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "Essa obra saiu da estante.")?;
-    let Some(local) = local.filter(|x| !x.is_empty()) else { return Ok(vec![]) };
+    let Some(local) = local.filter(|x| !x.is_empty()) else {
+        let l = do_banco(c, id, &kind);
+        let n = l.len();
+        let l: Vec<Value> = l.into_iter().filter(|x| Path::new(x["path"].as_str().unwrap_or("")).exists()).collect();
+        return if l.is_empty() && n > 0 { Err("Não achei os arquivos. O HD está ligado, ou a pasta mudou de lugar?".into()) } else { Ok(l) };
+    };
     let raiz = PathBuf::from(&local);
     if !raiz.exists() {
         return Err(format!("Não achei {local}. O HD está ligado, ou a pasta mudou de lugar?"));
@@ -128,6 +133,11 @@ pub fn lista(c: &Connection, id: i64) -> R<Vec<Value>> {
     } else {
         walk(&raiz, 3, &mut 50_000, &mut |p, m| if is_video(p) { v.push((p.into(), "video", m.len())) });
     }
+    Ok(monta(c, &kind, ler, v))
+}
+
+/// Poe os arquivos em ordem, com temporada, numero e o que ja foi visto.
+fn monta(c: &Connection, kind: &str, ler: bool, v: Vec<(PathBuf, &str, u64)>) -> Vec<Value> {
     let um_so = v.len() == 1;
     let mut l: Vec<Value> = v.into_iter().map(|(p, tipo, tam)| {
         let (n, dir) = (if tipo == "pasta" { nome(&p) } else { p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }, p.parent().map(nome).unwrap_or_default());
@@ -137,7 +147,49 @@ pub fn lista(c: &Connection, id: i64) -> R<Vec<Value>> {
     }).collect();
     let k = |x: &Value| (x["temp"].as_i64().unwrap_or(1), x["num"].as_f64().unwrap_or(f64::MAX));
     l.sort_by(|a, b| k(a).partial_cmp(&k(b)).unwrap_or(Ordering::Equal).then_with(|| natural(a["nome"].as_str().unwrap_or(""), b["nome"].as_str().unwrap_or(""))));
-    Ok(l)
+    l
+}
+
+/// Arquivos da obra que vieram da pasta unica (baixados.rs).
+pub fn do_banco(c: &Connection, id: i64, kind: &str) -> Vec<Value> {
+    let ler = matches!(kind, "manga" | "manhua" | "manhwa");
+    let v = db::rows(c, "SELECT path FROM achados WHERE item=?1", &[&id]).unwrap_or_default().iter().filter_map(|x| x["path"].as_str()).map(|p| {
+        let p = PathBuf::from(p);
+        let e = ext(&p);
+        let t = if is_video(&p) { "video" } else if e == "cbz" || e == "zip" { "zip" } else if QUADRINHO.contains(&e.as_str()) { "fora" } else { "pasta" };
+        (p, t, 0)
+    }).collect();
+    monta(c, kind, ler, v)
+}
+
+const QUADRINHO: [&str; 5] = ["cbz", "cbr", "cb7", "zip", "rar"];
+
+/// Videos e capitulos de uma pasta: caminho, se e de ler, e ha quantos segundos mudou.
+pub fn midias(raiz: &Path) -> Vec<(PathBuf, bool, u64)> {
+    let agora = std::time::SystemTime::now();
+    let mut v = vec![];
+    let mut pastas: std::collections::BTreeMap<PathBuf, u64> = Default::default();
+    walk(raiz, 6, &mut 200_000, &mut |p, m| {
+        let idade = m.modified().ok().and_then(|t| agora.duration_since(t).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        let e = ext(p);
+        // zip e pasta de imagem so entram se o nome disser qual e o capitulo: em Downloads tem de tudo
+        let cap = |n: &str| numero(n, "", true).1.is_some();
+        if is_video(p) {
+            v.push((p.to_path_buf(), false, idade));
+        } else if QUADRINHO.contains(&e.as_str()) {
+            let n = p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            if e.starts_with("cb") || cap(&n) {
+                v.push((p.to_path_buf(), true, idade));
+            }
+        } else if IMAGEM.contains(&e.as_str()) {
+            if let Some(d) = p.parent().filter(|d| *d != raiz && cap(&nome(d))) {
+                let x = pastas.entry(d.to_path_buf()).or_insert(idade);
+                *x = idade.min(*x);
+            }
+        }
+    });
+    v.extend(pastas.into_iter().map(|(p, i)| (p, true, i)));
+    v
 }
 
 /// Por onde continuar: o primeiro depois do que a pessoa ja marcou, ou o que ficou no meio.
@@ -193,6 +245,8 @@ pub fn fontes(c: &Connection, videos: Option<PathBuf>) -> Vec<Value> {
     let di = escolha("clip_discord");
     let auto = existe(v("Discord Clips")).or_else(|| existe(v("Clips")));
     out.push(json!({"id": "discord", "nome": "Discord", "auto": di.is_none(), "pasta": di.or(auto)}));
+    let ts = escolha("clip_tsuzuku");
+    out.push(json!({"id": "tsuzuku", "nome": "Meus cortes", "auto": ts.is_none(), "pasta": ts.or(v("Tsuzuku").map(|p| p.display().to_string()))}));
     let ex: Vec<String> = db::setting(c, "clip_extras").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
     for p in ex {
         out.push(json!({"id": p, "nome": nome(Path::new(&p)), "auto": false, "pasta": p}));
@@ -234,6 +288,21 @@ pub fn clipes(fs: &[Value], videos: Option<PathBuf>) -> Vec<Value> {
     out.sort_by_key(|x| std::cmp::Reverse(x["ts"].as_u64()));
     out.truncate(5000);
     out
+}
+
+/// Reconhece o clipe pelo nome do arquivo e o tamanho: se ele mudar de pasta, o nome e a estrela vao junto.
+pub fn clip_chave(path: &str, tam: u64) -> String {
+    format!("{}|{tam}", nome(Path::new(path)))
+}
+
+/// Junta em cada clipe o nome que a pessoa deu e se e favorito.
+pub fn com_nome(c: &Connection, l: &mut [Value]) {
+    let m: std::collections::HashMap<String, Value> = db::rows(c, "SELECT * FROM clips", &[]).unwrap_or_default().into_iter().map(|x| (x["key"].as_str().unwrap_or("").to_string(), x)).collect();
+    for x in l {
+        let i = m.get(&clip_chave(x["path"].as_str().unwrap_or(""), x["tam"].as_u64().unwrap_or(0)));
+        x["fav"] = json!(i.is_some_and(|i| i["fav"] == 1));
+        x["titulo"] = i.map(|i| i["nome"].clone()).filter(|v| !v.is_null()).unwrap_or(if x["fonte"] == "tsuzuku" { x["nome"].clone() } else { Value::Null });
+    }
 }
 
 /// "League of Legends (TM) Client" e "league-of-legends" sao o mesmo jogo.
