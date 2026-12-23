@@ -8,7 +8,7 @@ function Espera($texto, $teste, $vezes = 60) { for ($i = 0; $i -lt $vezes; $i++)
 function Foto($nome) {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $t = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $t.Width, $t.Height
-  try { [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $f.Save("$PWD/prints/$nome.png") } catch { Write-Host "sem foto: $_" }
+  try { [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $f.Save("$PWD/prints/$nome.png"); if ($nome -eq 'falhou') { $q = New-Object Drawing.Bitmap $f, 800, 600; $m = New-Object IO.MemoryStream; $q.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "FOTO $nome $([Convert]::ToBase64String($m.ToArray()))" } } catch { Write-Host "sem foto: $_" }
 }
 Add-Type @'
 using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;
@@ -35,6 +35,8 @@ Espera 'marca o episodio 4 pelo titulo da janela' { (Banco "SELECT progress FROM
 Stop-Process $w -Force
 
 [J]::Tecla(0x11, 0x12, 0x47)
+for ($i = 0; $i -lt 8 -and [J]::Lista() -notmatch 'Busca r'; $i++) { Start-Sleep 1 }
+if ([J]::Lista() -notmatch 'Busca r') { $p.Refresh(); Write-Host "nao abriu de primeira. Respondendo: $($p.Responding). Janelas: $([J]::Lista() -replace "`n", ' | ')"; if (-not $p.Responding) { Foto 'falhou'; throw 'O app travou' }; [J]::Tecla(0x11, 0x12, 0x47) }
 Espera 'Ctrl+Alt+G abre a busca rapida' { [J]::Lista() -match 'Busca r' } 20
 Start-Sleep 4
 foreach ($k in 'TALES'.ToCharArray()) { [J]::Tecla([byte][char]$k) }

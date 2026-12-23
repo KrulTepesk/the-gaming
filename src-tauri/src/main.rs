@@ -1307,8 +1307,11 @@ pub fn pergunta_ext(app: &AppHandle, a: &App, p: Value) -> Option<Value> {
 /// A mesma pergunta quando a pagina ja fechou: no app e num aviso do Windows.
 pub fn pergunta(app: &AppHandle, a: &App, p: Value) {
     if p["marcar"] == true {
-        propoe(app, a, p);
-    } else if let Some(v) = db::falta_nota(&a.db.lock().unwrap(), p["id"].as_i64().unwrap_or(0), p["temp"].as_i64(), p["num"].as_f64().unwrap_or(0.0)) {
+        return propoe(app, a, p);
+    }
+    // solta o banco antes: ver se a janela esta na frente espera a tela, e a tela pode estar esperando o banco
+    let v = db::falta_nota(&a.db.lock().unwrap(), p["id"].as_i64().unwrap_or(0), p["temp"].as_i64(), p["num"].as_f64().unwrap_or(0.0));
+    if let Some(v) = v {
         pede_nota(app, v);
     }
 }
@@ -1523,9 +1526,14 @@ fn quick(app: &AppHandle) {
     {
         let _ = w.set_focus();
         // clicou fora: fecha (so depois de ter recebido o foco uma vez)
-        let (x, teve) = (w.clone(), std::sync::atomic::AtomicBool::new(false));
+        let (x, teve, ini) = (w.clone(), std::sync::atomic::AtomicBool::new(false), Instant::now());
         w.on_window_event(move |ev| if let tauri::WindowEvent::Focused(f) = ev {
-            if *f { teve.store(true, std::sync::atomic::Ordering::Relaxed) } else if teve.load(std::sync::atomic::Ordering::Relaxed) { let _ = x.close(); }
+            if *f {
+                teve.store(true, Ordering::Relaxed)
+            } else if teve.load(Ordering::Relaxed) {
+                // outra janela tomou o foco bem na hora de abrir: pega de volta em vez de sumir
+                let _ = if ini.elapsed() < Duration::from_millis(900) { x.set_focus() } else { x.close() };
+            }
         });
     }
 }
@@ -1622,7 +1630,9 @@ fn show(app: &AppHandle) {
 /// Poe a janela como a pessoa deixou e anota o que ela mudar.
 pub fn janela_lembra(w: &tauri::WebviewWindow, k: &'static str) {
     let a = w.state::<App>().inner().clone();
-    if let Some(v) = db::setting(&a.db.lock().unwrap(), k).and_then(|x| serde_json::from_str::<Value>(&x).ok()) {
+    // o banco nao pode ficar preso enquanto a janela muda: a tela pode estar esperando por ele
+    let v = db::setting(&a.db.lock().unwrap(), k).and_then(|x| serde_json::from_str::<Value>(&x).ok());
+    if let Some(v) = v {
         let g = |k: &str| v[k].as_i64().unwrap_or(0) as i32;
         // o monitor pode ter sido desligado: a barra do titulo precisa aparecer em algum
         let cabe = w.available_monitors().unwrap_or_default().iter().any(|m| {
