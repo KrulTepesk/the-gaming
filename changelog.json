@@ -7,7 +7,8 @@
       {"tipo": "novo", "texto": "Aba Clipes: os clipes do NVIDIA App e do Discord, separados por jogo. Se você salva em outra pasta, escolha em Pastas."},
       {"tipo": "novo", "texto": "Player de vídeo no app: troca legenda e dublagem, abre arquivos de legenda e de áudio, acerta atraso e tamanho, pula a abertura e volta de onde você parou. Na primeira vez ele baixa 44 MB."},
       {"tipo": "novo", "texto": "Anime, série e filme baixados: escolha a pasta ou o arquivo na ficha e assista pelo app. O episódio é marcado sozinho no fim."},
-      {"tipo": "novo", "texto": "Mangá, manhua e manhwa baixados: abra pastas de imagens, .cbz e .zip no leitor do app."}
+      {"tipo": "novo", "texto": "Mangá, manhua e manhwa baixados: abra pastas de imagens, .cbz e .zip no leitor do app."},
+      {"tipo": "melhoria", "texto": "A Estante virou cinco abas: Animes, Séries, Filmes, Mangás e Jogos. Cada uma lembra o filtro que você deixou."}
     ]
   },
   {

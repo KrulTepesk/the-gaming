@@ -302,6 +302,11 @@ fn ouve(app: AppHandle, mut c: Canal) {
                 }
                 "duration" => s.tempo.lock().unwrap().1 = v["data"].as_f64().unwrap_or(0.0),
                 "eof-reached" if v["data"] == true => {
+                    // uma legenda mais comprida que o video deixa a duracao errada: acabou e acabou
+                    {
+                        let mut t = s.tempo.lock().unwrap();
+                        t.1 = t.0.max(1.0);
+                    }
                     visto(&app);
                     salva(&app);
                 }

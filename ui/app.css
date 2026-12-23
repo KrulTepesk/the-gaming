@@ -21,7 +21,8 @@ h1{font-size:34px}h2{font-size:19px;margin:36px 0 14px}
 aside{background:var(--side);display:flex;flex-direction:column;padding:22px 14px 14px;min-height:0}
 .marca{font:400 21px/1 Dela;padding:0 6px 20px;white-space:nowrap;display:flex;align-items:center;gap:11px}.marca img{width:40px;height:40px}
 nav{display:grid;gap:2px}
-nav button{padding:9px 10px;border-radius:6px;font-weight:500;color:var(--mute);display:flex;justify-content:space-between}
+nav{overflow-y:auto;min-height:0;scrollbar-width:none}
+nav button{padding:8px 10px;border-radius:6px;font-weight:500;color:var(--mute);display:flex;justify-content:space-between}
 nav button:hover{color:var(--ink);background:var(--sup)}
 nav button[aria-current]{color:var(--acc-ink);background:var(--acc);font-weight:700}
 #player{margin-top:auto}
@@ -121,7 +122,9 @@ dialog::backdrop{background:#000a}
 #avisos{position:fixed;bottom:22px;left:calc(50% + 104px);transform:translateX(-50%);z-index:9}
 .av{background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:7px;font-weight:500;display:flex;gap:16px;box-shadow:0 6px 24px #0007}.av button{font-weight:700;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:980px){.duas,.sorteio{grid-template-columns:minmax(0,1fr)}main{padding:24px 22px 60px}.semana{grid-template-columns:repeat(4,minmax(0,1fr))}.dia:nth-child(5){border-left:0}}
-@media(max-height:640px){.toca img,.semcapa{display:none}}
+/* menu comprido: em janela baixa, o player fica deitado */
+@media(max-height:960px){.toca{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:start;padding:10px 10px 10px;gap:0 10px}.toca img{width:58px;border-radius:4px}.toca:not(:has(img)){grid-template-columns:minmax(0,1fr)}.toca .t{padding:0;display:contents}.toca .t>b{grid-column:-2/-1;grid-row:1;align-self:end;line-height:1.3}.toca img{grid-row:1/3}.toca .t>span{grid-column:-2/-1;grid-row:2}.toca .t>small,.toca .ctl{grid-column:1/-1}.toca .ctl{margin-top:9px}}
+@media(max-height:760px){.marca{padding-bottom:12px}nav button{padding:5px 10px}}
 @media(prefers-reduced-motion:no-preference){.av{animation:sobe .18s ease-out}@keyframes sobe{from{transform:translateY(10px);opacity:0}}}
 
 /* imagem larga (logo, icone) aparece inteira, sem cortar */
@@ -192,3 +195,4 @@ input[type=range]{accent-color:var(--acc);padding:0;border:0;background:none!imp
 .arqs{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;max-height:250px;overflow-y:auto;margin-top:12px;padding:2px;position:relative}.arq{background:var(--sup2);border-radius:6px;padding:9px 12px;min-width:0}.arq b,.arq small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.arq small{color:var(--mute);min-height:1.4em}.arq.visto{opacity:.62}.arq[data-prox]{outline:2px solid var(--acc);outline-offset:-2px;opacity:1}.arq:hover{background:var(--line)}
 @media(max-width:1080px){.clips.um{grid-template-columns:repeat(3,minmax(0,1fr))}.clips.um>:nth-child(4){display:none}}
 .sj .im{width:40px;height:40px;border-radius:5px;overflow:hidden;display:block;flex:none;background:var(--sup)}.sj .im img{width:40px;height:40px;object-fit:cover;display:block}
+.filtros.seg{margin-top:-10px}.chips .num{opacity:.65;margin-left:3px;font-weight:500}

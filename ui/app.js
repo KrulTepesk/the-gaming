@@ -1,8 +1,8 @@
 'use strict';
 let recL=[],dk='';let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
-const f={kind:'',st:'andamento',q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
+const f={kind:'',st:{},q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
 const ATALHOS=['Ctrl+Alt+G','Ctrl+Shift+Space','Alt+Space','Ctrl+Alt+F',''];
-const PAG={hoje:'Hoje',estante:'Estante',descobrir:'Descobrir',clipes:'Clipes',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
+const PAG={hoje:'Hoje',animes:'Animes',series:'Séries',filmes:'Filmes',mangas:'Mangás',jogos:'Jogos',descobrir:'Descobrir',clipes:'Clipes',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
 const TEMA={'':'Noite',papel:'Papel',neon:'Neon',lua:'Lua de sangue',mata:'Floresta'};
 const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
 const item=id=>itens.find(x=>x.id===+id);
@@ -16,6 +16,22 @@ function livro(i){
   <button class="tit" data-a="ficha" data-id="${i.id}" tabindex="-1">${esc(i.title)}</button></article>`;
 }
 const chips=(o,v,a)=>`<div class="chips">${Object.entries(o).map(([k,t])=>`<button data-a="${a}" data-v="${k}" aria-pressed="${String(k)===String(v)}">${t}</button>`).join('')}</div>`;
+
+/* ---------- a estante, uma aba por tipo ---------- */
+const ABA={animes:['anime'],series:['serie'],filmes:['filme'],mangas:LER,jogos:['jogo']};
+const STA={filmes:{andamento:'Vendo',quero:'Para ver',completo:'Vistos'},jogos:{andamento:'Jogando',completo:'Zerados'},animes:{completo:'Completos',pausado:'Pausados'},series:{completo:'Completas',pausado:'Pausadas'},mangas:{andamento:'Lendo',completo:'Completos',pausado:'Pausados'}};
+const daAba=a=>itens.filter(i=>ABA[a].includes(i.kind)&&(a!=='mangas'||!f.kind||i.kind===f.kind));
+const abaDe=k=>Object.keys(ABA).find(a=>ABA[a].includes(k));
+function aba(a){
+  const l=daAba(a),n=k=>l.filter(i=>i.status===k).length,ts=ABA.mangas.filter(k=>itens.some(i=>i.kind===k));
+  if(l.length&&(f.st[a]==null||f.st[a]&&!n(f.st[a])))f.st[a]=n('andamento')?'andamento':'';
+  const cs=Object.fromEntries([...Object.entries(ST).filter(([k])=>n(k)).map(([k,t])=>[k,`${STA[a][k]||t} <span class="num">${n1(n(k))}</span>`]),['',`Todos <span class="num">${n1(l.length)}</span>`].map((x,i)=>i&&a==='series'?x.replace('Todos','Todas'):x)]);
+  const mal=a==='animes'||a==='mangas'?`<button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button>`:'',vz=!itens.some(i=>ABA[a].includes(i.kind));
+  return`<div class="topo"><h1>${PAG[a]}</h1><div class="linha">${mal}<button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div></div>
+  ${vz?`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${{animes:'Nenhum anime ainda',series:'Nenhuma série ainda',filmes:'Nenhum filme ainda',mangas:'Nenhum mangá ainda',jogos:'Nenhum jogo ainda'}[a]}</h2><p>${{animes:'Adicione o que você está vendo ou traga a sua lista do MyAnimeList.',series:'Adicione uma série e o app avisa quando sair episódio.',filmes:'Adicione um filme para ver depois ou para guardar os que já viu.',mangas:'Mangás, manhuas e manhwas ficam aqui. Adicione um ou traga a sua lista do MyAnimeList.',jogos:'Adicione um jogo e o app conta as horas sozinho. Os instalados no PC aparecem na busca.'}[a]}</p><button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div>`
+  :`<div class="filtros">${chips(cs,f.st[a],'f-st')}</div><div class="filtros seg">${a==='mangas'&&ts.length>1?chips({'':'Todos',...Object.fromEntries(ts.map(k=>[k,KINDS[k]]))},f.kind,'f-kind'):''}<input id="f-q" type="search" placeholder="Procurar em ${PAG[a]}" aria-label="Procurar em ${PAG[a]}" value="${esc(f.q)}">
+  <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',...(a==='filmes'||a==='jogos'?{}:{novos:'Mais novidades'}),...(a==='jogos'?{horas:'Mais horas'}:{}),nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select></div><div id="grade">${grade()}</div>`}`;
+}
 
 const V={
 async hoje(){
@@ -36,14 +52,7 @@ async hoje(){
     ${chips({leve:'Algo leve',acao:'Ação',historia:'História boa',tanto:'Tanto faz'},so.m,'so-m')}
     <button class="bt p" data-a="sortear" style="margin-top:8px">Escolher por mim</button></div><div id="esc"><p class="mute">Escolho só da sua estante, no tempo que você tem.</p></div></section>`;
 },
-async estante(){
-  const cont=k=>itens.filter(i=>!k||i.kind===k).length;
-  const ks=Object.fromEntries([['','Tudo'],...Object.entries(KINDS).filter(([k])=>cont(k))]);
-  return`<div class="topo"><h1>Estante</h1><div class="linha"><button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button><button class="bt p" data-a="add">Adicionar</button></div></div>
-  <div class="filtros">${chips(ks,f.kind,'f-kind')}<select id="f-st" aria-label="Situação"><option value="">Todas as situações (${n1(cont(f.kind))})</option>${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${f.st===k?'selected':''}>${t} (${n1(itens.filter(i=>i.status===k&&(!f.kind||i.kind===f.kind)).length)})</option>`).join('')}</select>
-  <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',novos:'Mais novidades',nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select>
-  <input id="f-q" type="search" placeholder="Procurar na estante" aria-label="Procurar na estante" value="${esc(f.q)}"></div><div id="grade">${grade()}</div>`;
-},
+...Object.fromEntries(Object.keys(ABA).map(a=>[a,()=>aba(a)])),
 async descobrir(){
   const [of,rc]=await Promise.all([call('ofertas'),call('recs',{novo:false}).catch(e=>({erro:e}))]);recL=Array.isArray(rc)?rc:[];
   const g=of.filter(o=>o.tipo==='gratis'),p=of.filter(o=>o.tipo==='promo');
@@ -153,9 +162,9 @@ function semana(ds,ag){
 }
 function grade(){
   const q=f.q.toLowerCase().trim();
-  const l=itens.filter(i=>(!f.kind||i.kind===f.kind)&&(!f.st||i.status===f.st)&&(!q||(i.title+' '+(i.alt||'')).toLowerCase().includes(q)));
-  const o={recente:(a,b)=>b.updated-a.updated,novos:(a,b)=>(faltam(b)||0)-(faltam(a)||0),nota:(a,b)=>(b.score||0)-(a.score||0),nome:(a,b)=>a.title.localeCompare(b.title)}[f.ord];
-  return l.length?`<div class="estante">${l.sort(o).map(livro).join('')}</div>`:`<p class="mute">${itens.length?'Nada aqui com esses filtros.':'A estante está vazia. Use Adicionar para começar.'}</p>`;
+  const st=f.st[pag],l=(ABA[pag]?daAba(pag):itens).filter(i=>(!st||q||i.status===st)&&(!q||(i.title+' '+(i.alt||'')).toLowerCase().includes(q)));
+  const o={recente:(a,b)=>b.updated-a.updated,novos:(a,b)=>(faltam(b)||0)-(faltam(a)||0),nota:(a,b)=>(b.score||0)-(a.score||0),horas:(a,b)=>b.played-a.played,nome:(a,b)=>a.title.localeCompare(b.title)}[f.ord];
+  return l.length?`<div class="estante">${l.sort(o).map(livro).join('')}</div>`:`<p class="mute">${itens.length?'Nada com esse nome aqui.':'A estante está vazia. Use Adicionar para começar.'}</p>`;
 }
 function sortear(){
   const T=+so.t,G={leve:['Comedy','Slice of Life','Romance','Music','Sports','Family'],acao:['Action','Adventure','Mecha','Thriller','MOBA'],historia:['Drama','Mystery','Psychological','Fantasy','Sci-Fi','Science-Fiction','Supernatural','Horror','Crime']}[so.m];
@@ -329,7 +338,7 @@ function mostraTel(q){const e=$('#telqr');if(e)e.innerHTML=q?`<div class="qr"><d
 function malu(){abre(`${cab('Trazer do MyAnimeList')}<p>Escreva o seu nome de usuário. Seus animes, mangás e manhuas entram na estante com capa, episódio e nota. Não precisa de senha.</p>
   <form class="linha" data-l="mal" style="margin-top:16px"><input name="u" required autofocus placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" autocomplete="off" spellcheck="false" style="flex:1"><button class="bt p">Trazer</button></form>
   <p class="mute" style="margin-top:14px">A lista precisa estar pública. Lista grande pode levar um minuto. <button class="lk" data-a="ir-anilist">A minha é privada, ou uso o AniList</button></p>`)}
-async function trouxe(p){const r=await p;conf=await call('settings');await loadItens();if($('#dlg').open){$('#dlg').close();Object.assign(f,{st:'',kind:'',q:''});if(pag!=='estante')await vai('estante')}await render();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
+async function trouxe(p){const r=await p;conf=await call('settings');await loadItens();if($('#dlg').open){$('#dlg').close();Object.assign(f,{kind:'',q:''});f.st={animes:'',mangas:'',filmes:''};if(!ABA[pag])await vai('animes')}await render();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
 /* arquivo exportado do MyAnimeList (.xml ou .xml.gz) */
 async function leMal(file){
   const b=new Uint8Array(await file.arrayBuffer()),gz=b[0]===31&&b[1]===139;
@@ -378,7 +387,7 @@ async function novidades(){abre(cab('Novidades')+JSON.parse(await call('changelo
 
 /* ---------- acoes ---------- */
 const A={
-  pag:b=>vai(b.dataset.v),add,'ad-k':b=>{ad.kind=b.dataset.v;ad.q=$('#bus input').value;add();if(ad.q)buscar()},
+  pag:b=>vai(b.dataset.v),add(b){if(b.dataset.k&&b.dataset.k!==ad.kind){ad.kind=b.dataset.k;ad.q=''}add()},'ad-k':b=>{ad.kind=b.dataset.v;ad.q=$('#bus input').value;add();if(ad.q)buscar()},
   fechar:()=>$('#dlg').close(),fecha2:()=>$('#dlg2').close(),
   img(b){const{t,id,q,ar}=b.dataset;trocar({tipo:t,q,artist:ar,tem:!!$('img',b)},async u=>{await call('set_image',{tipo:t,id:+id||0,chave:t==='album'?`${ar}|${q}`:q,url:u});await render()})},
   fimg(){const fo=$('#fic'),i=fo._i;trocar({tipo:i.kind,q:fo.title.value||i.title||'',exe:i.kind==='jogo'&&(fo.exe.value||i.exe),tem:!!i.id&&!!i.cover},async u=>{
@@ -401,7 +410,7 @@ const A={
     aviso(p.status==='completo'?`Terminou ${i.title}.`:`${i.title}: ${onde({...i,...p}).toLowerCase()}`,'Desfazer',()=>tenta(async()=>{await call('bump',{id:i.id,season:old.season,progress:old.progress,amount:-p.amount,status:old.status});await loadItens();render()}))},
   async ir(b){await call('open_url',{url:item(b.dataset.id).link})},
   async apagar(b){if(b.dataset.ok){await call('del_item',{id:+b.dataset.id});$('#dlg').close();await loadItens();render();aviso('Saiu da estante.')}else{b.dataset.ok=1;b.textContent='Apaga também o histórico. Clique de novo para confirmar'}},
-  'f-kind':b=>{f.kind=b.dataset.v;render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
+  'f-kind':b=>{f.kind=b.dataset.v;render()},'f-st':b=>{f.st[pag]=b.dataset.v;f.q='';render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
   per:b=>{per=b.dataset.v;render()},met:b=>{met=b.dataset.v;render()},ano:b=>{ano+=+b.dataset.v;render()},
   async ocultar(b){const id=+b.dataset.id;await call('hide_track',{id,hidden:true});render();aviso('Não conta mais.','Desfazer',()=>tenta(async()=>{await call('hide_track',{id,hidden:false});render()}))},
   async desocultar(){for(const x of await call('hidden_tracks'))await call('hide_track',{id:x.id,hidden:false});render()},
@@ -454,7 +463,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
 })});
 document.addEventListener('input',e=>{if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
 document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
-  if(t.id==='f-st'||t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
+  if(t.id==='f-ord'){f[t.id.slice(2)]=t.value;$('#grade').innerHTML=grade()}
   else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
   else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
   else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema();if(t.dataset.c==='navegador')await render()}

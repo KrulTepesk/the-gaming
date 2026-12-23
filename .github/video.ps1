@@ -65,7 +65,7 @@ Espera 'fechar a janela fecha o mpv' { -not (Get-Process mpv -ErrorAction Silent
 
 $h = [K]::Acha('Tsuzuku'); [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 700, 0) | Out-Null; Start-Sleep 1
 $o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
-[K]::Clica($o.X + 70, $o.Y + 226); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
+[K]::Clica($o.X + 70, $o.Y + 321); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
 $f = Foto 'clipes'; $cores = @{}; for ($x = 240; $x -lt 960; $x += 6) { for ($y = 190; $y -lt 420; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }
 Write-Host "cores nas miniaturas: $($cores.Count)"; if ($cores.Count -lt 5) { throw 'As miniaturas dos clipes nao apareceram' }
 Write-Host 'ok: clipes com miniatura'

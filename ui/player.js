@@ -2,7 +2,7 @@
 const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
 const T=window.__TAURI__,call=(c,a)=>T.core.invoke(c,a),mpv=(...args)=>call('pl_cmd',{args});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),n1=x=>Number(x||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
-const P={};/* estado do mpv */ let F={videos:[],idx:0},pref={},painel='',carregou=false,arrasta=false;
+const P={};/* estado do mpv */ let mini=false,F={videos:[],idx:0},pref={},painel='',carregou=false,arrasta=false;
 const IC={play:'M6 3l15 9-15 9z',pause:'M5 3h5v18H5zM14 3h5v18h-5z',vol:'M3 9h4l6-5v16l-6-5H3zM16 8a5 5 0 0 1 0 8zM16 4a9 9 0 0 1 0 16v-2.500a6.500 6.500 0 0 0 0-11z',mudo:'M3 9h4l6-5v16l-6-5H3zM15 9.500l1.500-1.500 2.500 2.500L21.500 8 23 9.500 20.500 12 23 14.500 21.500 16 19 13.500 16.500 16 15 14.500 17.500 12z'};
 const svg=k=>`<svg viewBox="0 0 24 24"><path d="${IC[k]}"/></svg>`;
 const hm=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
@@ -10,7 +10,9 @@ let avT,flT,qT;
 function aviso(t){$('#av').innerHTML=`<div>${esc(t)}</div>`;clearTimeout(avT);avT=setTimeout(()=>$('#av').innerHTML='',4500)}
 function flash(t){const f=$('#flash');f.textContent=t;f.classList.add('on');clearTimeout(flT);flT=setTimeout(()=>f.classList.remove('on'),900)}
 const tenta=async f=>{try{return await f()}catch(e){aviso(typeof e==='string'?e:e?.message||'Algo deu errado.')}};
-function acorda(){document.body.classList.remove('quieto');clearTimeout(qT);qT=setTimeout(()=>{if(!P.pause&&!painel&&!$('#fim:not([hidden])')&&!document.activeElement?.matches('footer button:focus-visible')&&carregou)document.body.classList.add('quieto')},2600)}
+/* com os controles na tela, a legenda sobe para nao ficar embaixo deles */
+let subiu=null;function sobeLeg(on){const v=(pref['sub-pos']??100)-(on&&!mini?Math.min(18,9000/innerHeight):0);if(carregou&&v!==subiu){subiu=v;mpv('set_property','sub-pos',Math.round(v)).catch(()=>{})}}
+function acorda(){document.body.classList.remove('quieto');sobeLeg(true);clearTimeout(qT);qT=setTimeout(()=>{if(!P.pause&&!painel&&!$('#fim:not([hidden])')&&!document.activeElement?.matches('footer button:focus-visible')&&carregou){document.body.classList.add('quieto');sobeLeg(false)}},2600)}
 const guarda=()=>call('set_setting',{k:'player',v:JSON.stringify(pref)}).catch(()=>{});
 const ehEp=()=>F.item&&F.kind!=='filme';
 const nomeV=v=>ehEp()&&v.num!=null?`${v.temp?`T${v.temp} · `:''}Episódio ${n1(v.num)}`:v.nome;
@@ -75,7 +77,7 @@ const atr=x=>`${x>0?'+':''}${n1(x||0)} s`;
 const PN={
   ep:()=>`<h2>${$('#bep').textContent}</h2>${F.videos.map((v,i)=>op(`data-ep="${i}"`,i===F.idx,nomeV(v),[ehEp()&&v.num!=null?v.nome:'',v.visto?'Visto':v.pos>15?'Parou em '+hm(v.pos):''].filter(Boolean).join(' · '))).join('')}`,
   leg:()=>{const l=faixas('sub'),g=l.some(t=>t.selected);return`<h2>Legenda</h2>${op('data-sid="no"',!g,'Sem legenda')}${l.map(t=>op(`data-sid="${t.id}"`,t.selected,...nomeF(t))).join('')}<button class="b txt" data-junta="1">Abrir arquivo de legenda…</button>
-    ${g?`<h2>Ajustar</h2>${aj('Atraso',atr(P['sub-delay']),'sub-delay',.1)}${aj('Tamanho',Math.round((P['sub-scale']||1)*100)+'%','sub-scale',.1)}${aj('Altura',n1(100-(P['sub-pos']??100)),'sub-pos',-5)}${op('data-estilo',P['sub-ass-override']==='force','Trocar o estilo da legenda','Use se a letra do arquivo for difícil de ler')}`:''}`},
+    ${g?`<h2>Ajustar</h2>${aj('Atraso',atr(P['sub-delay']),'sub-delay',.1)}${aj('Tamanho',Math.round((P['sub-scale']||1)*100)+'%','sub-scale',.1)}${aj('Altura',n1(100-(pref['sub-pos']??100)),'sub-pos',-5)}${op('data-estilo',P['sub-ass-override']==='force','Trocar o estilo da legenda','Use se a letra do arquivo for difícil de ler')}`:''}`},
   aud:()=>{const l=faixas('audio');return`<h2>Áudio</h2>${l.map(t=>op(`data-aid="${t.id}"`,t.selected,...nomeF(t))).join('')||'<p style="padding:0 11px;color:var(--mute)">Este vídeo não tem som.</p>'}<button class="b txt" data-junta="0">Abrir arquivo de dublagem…</button>
     <h2>Preferir</h2>${[['','O padrão do arquivo'],['pt','Dublado em português'],['orig','Som original']].map(([k,t])=>op(`data-dub="${k}"`,(pref.dub||'')===k,t)).join('')}
     <h2>Ajustar</h2>${aj('Atraso',atr(P['audio-delay']),'audio-delay',.1)}${op('data-nivel',(P.af||[]).length,'Nivelar o volume','Aumenta as falas baixas e segura as explosões')}`},
@@ -86,11 +88,10 @@ const PN={
 function abrePainel(k){const e=$('#painel'),y=painel===k?e.scrollTop:0;painel=k;e.hidden=!k;$$('[data-p]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.p===k));if(k){e.innerHTML=PN[k]();e.scrollTop=y;if(k==='ep'&&!y)$('[aria-pressed=true]',e)?.scrollIntoView({block:'center'})}acorda()}
 
 /* ---------- acoes ---------- */
-const soma=(k,d)=>{const L={'sub-scale':[.4,3],'sub-pos':[40,150],speed:[.25,3]}[k]||[-600,600],v=Math.min(L[1],Math.max(L[0],Math.round(((P[k]??(k==='sub-pos'?100:k==='sub-scale'||k==='speed'?1:0))+d)*100)/100));if(k==='sub-scale'||k==='sub-pos'){pref[k]=v;guarda()}return mpv('set_property',k,v)};
+const soma=(k,d)=>{if(k==='sub-pos'){pref[k]=Math.min(150,Math.max(40,(pref[k]??100)+d));guarda();subiu=null;sobeLeg(true);abrePainel('leg');return}const L={'sub-scale':[.4,3],'sub-pos':[40,150],speed:[.25,3]}[k]||[-600,600],v=Math.min(L[1],Math.max(L[0],Math.round(((P[k]??(k==='sub-pos'?100:k==='sub-scale'||k==='speed'?1:0))+d)*100)/100));if(k==='sub-scale'||k==='sub-pos'){pref[k]=v;guarda()}return mpv('set_property',k,v)};
 const pula=s=>{mpv('seek',s,'relative+exact');flash(`${s>0?'+':'−'}${Math.abs(s)} s`)};
 function volume(d){const v=Math.max(0,Math.min(150,Math.round((P.volume??100)+d)));mpv('set_property','volume',v);if(P.mute)mpv('set_property','mute',false);pref.volume=v;guarda();flash(`Volume ${v}%`)}
 function gira(t){const l=faixas(t),k=t==='sub'?'sid':'aid',o=t==='sub'?['no',...l.map(x=>x.id)]:l.map(x=>x.id);if(o.length<2)return flash(t==='sub'?'Sem legendas neste vídeo':'Só tem um áudio');const a=l.find(x=>x.selected)?.id??'no',v=o[(o.indexOf(a)+1)%o.length],f=l.find(x=>x.id===v);mpv('set_property',k,v);lembra(t==='sub'?'s':'a',f||'no');flash(f?nomeF(f)[0]:'Sem legenda')}
-let mini=false;
 const A={
   play:()=>P['eof-reached']?mpv('seek',0,'absolute').then(()=>mpv('set_property','pause',false)):mpv('set_property','pause',!P.pause),
   ant:()=>vai(F.idx-1),prox:()=>vai(F.idx+1),menos:()=>pula(-10),mais:()=>pula(10),mudo:()=>mpv('set_property','mute',!P.mute),
@@ -122,7 +123,7 @@ document.addEventListener('click',e=>{
 let cl;$('#tela').addEventListener('click',()=>{if(painel)return abrePainel('');clearTimeout(cl);cl=setTimeout(()=>tenta(A.play),220)});
 $('#tela').addEventListener('dblclick',()=>{clearTimeout(cl);tenta(A.cheia)});
 document.addEventListener('wheel',e=>{if(!e.target.closest('#painel'))volume(e.deltaY<0?5:-5)},{passive:true});
-document.addEventListener('mousemove',acorda);document.addEventListener('mouseleave',()=>{if(carregou&&!P.pause&&!painel)document.body.classList.add('quieto')});
+document.addEventListener('mousemove',acorda);document.addEventListener('mouseleave',()=>{if(carregou&&!P.pause&&!painel){document.body.classList.add('quieto');sobeLeg(false)}});
 const TI=$('#ti'),posT=x=>Math.max(0,Math.min(1,x))*(P.duration||0);
 TI.addEventListener('input',()=>{arrasta=true;$('#tp').style.width=TI.value/10+'%';mpv('seek',posT(TI.value/1000),'absolute+keyframes').catch(()=>{})});
 TI.addEventListener('change',()=>{arrasta=false;mpv('seek',posT(TI.value/1000),'absolute+exact').catch(()=>{});TI.blur()});
@@ -144,14 +145,14 @@ async function comeca(){
   try{pref=JSON.parse((await call('settings')).player||'{}')||{}}catch{pref={}}
   try{
     await call('pl_inicia');
-    for(const[k,v]of[['volume',pref.volume],['sub-scale',pref['sub-scale']],['sub-pos',pref['sub-pos']],['sub-ass-override',pref.estilo?'force':'scale'],['af',pref.nivel?'dynaudnorm=g=5:f=250:r=0.9:p=0.5':'']])if(v!=null)mpv('set_property',k,v).catch(()=>{});
+    for(const[k,v]of[['volume',pref.volume],['sub-scale',pref['sub-scale']],['sub-ass-override',pref.estilo?'force':'scale'],['af',pref.nivel?'dynaudnorm=g=5:f=250:r=0.9:p=0.5':'']])if(v!=null)mpv('set_property',k,v).catch(()=>{});
   }catch(e){espera('Não deu para abrir o vídeo',String(e),true)}
 }
 (async()=>{
   const L=T.event.listen;
   await L('pl_pct',e=>{espera('Preparando o player','Só na primeira vez: são 44 MB, e depois ele abre na hora.');$('#eb').classList.add('on');$('#eb u').style.width=e.payload+'%'});
   await L('pl',e=>{const{n,v}=e.payload;
-    if(n==='file-loaded'){carregou=true;espera(null);aplica();acorda();return}
+    if(n==='file-loaded'){carregou=true;subiu=null;espera(null);aplica();acorda();return}
     if(n==='end-file'){if(v==='error')espera('Não deu para abrir o vídeo','O arquivo pode estar incompleto ou corrompido.',true);return}
     if(n==='fechou'){carregou=false;espera('O player fechou','Clique para abrir de novo.',true);return}
     P[n]=v;V[n]?.()});
