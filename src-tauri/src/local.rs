@@ -383,8 +383,14 @@ fn mini_faz(dir: &Path, path: &str, mpv: Option<&Path>) -> Option<PathBuf> {
     }
     let _ = std::fs::create_dir_all(&d);
     let n = N.fetch_add(1, SeqCst);
+    let t0 = std::time::Instant::now();
     let b = mpv.and_then(|x| mini_mpv(x, path, &d.join(format!("{k}-{n}")))).or_else(|| sys::video_thumb(path))?;
+    let t1 = t0.elapsed();
     let _ = std::fs::write(d.join(format!("{k}.txt")), sys::video_dur(path).to_string());
+    if std::env::var("TG_AUTOTESTE").is_ok() {
+        use std::io::Write;
+        let _ = std::fs::OpenOptions::new().create(true).append(true).open(d.join("tempo.log")).and_then(|mut f| writeln!(f, "{} imagem {t1:?} duracao {:?}", db::now(), t0.elapsed() - t1));
+    }
     // grava com outro nome e troca, para ninguem ler pela metade
     let t = d.join(format!("{k}-{n}.tmp"));
     std::fs::write(&t, b).ok()?;
