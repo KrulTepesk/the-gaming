@@ -201,7 +201,8 @@ fn rename_install(app: &AppHandle) -> Option<()> {
     let _ = crate::db::set_setting(&a.db.lock().unwrap(), "troca_nome", &(n + 1).to_string());
     let p = std::env::temp_dir().join(format!("Tsuzuku-Instalador-{}.exe", std::process::id()));
     std::fs::write(&p, b).ok()?;
-    let aberta = app.get_webview_window("main").is_some();
+    // no comeco a janela pode ainda nao existir: vale tambem como o app foi aberto
+    let aberta = !std::env::args().any(|x| x == "--bandeja") || app.get_webview_window("main").is_some();
     // o instalador fecha este programa; se ele nao abrir, nada muda
     std::process::Command::new(&p).args(["/S", if aberta { "/ABRIR" } else { "/BANDEJA" }]).spawn().ok()?;
     std::thread::sleep(Duration::from_secs(60));

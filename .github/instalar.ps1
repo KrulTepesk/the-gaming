@@ -6,7 +6,7 @@ $base = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'; $un = "$base\Uninstal
 $mesa = [Environment]::GetFolderPath('Desktop'); $menu = [Environment]::GetFolderPath('Programs')
 $versao = (Get-Content changelog.json -Raw -Encoding utf8 | ConvertFrom-Json)[0].versao
 function Confere($texto, $ok) { if (-not $ok) { throw "Falhou: $texto" }; Write-Host "ok: $texto" }
-function Espera($texto, $teste) { for ($i = 0; $i -lt 90; $i++) { try { if (& $teste) { Write-Host "ok: $texto"; return } } catch {}; Start-Sleep 1 }; Get-Process *suzuku*, *gaming* | Out-Host; throw "Falhou: $texto" }
+function Espera($texto, $teste) { for ($i = 0; $i -lt 90; $i++) { try { if (& $teste) { Write-Host "ok: $texto"; return } } catch {}; Start-Sleep 1 }; Get-CimInstance Win32_Process | Where-Object Name -match 'suzuku|gaming' | ForEach-Object CommandLine | Out-Host; throw "Falhou: $texto" }
 function Roda($arq, $arg) { $p = Start-Process $arq -ArgumentList $arg -PassThru; if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$arq travou" }; $p.ExitCode }
 
 $ant = Join-Path $env:RUNNER_TEMP 'antigo.exe'
