@@ -1,42 +1,50 @@
 {
-  "versao": "0.3.0",
-  "titulo": "MyAnimeList, Crunchyroll, Epic Games, Battle.net e tema com a sua imagem",
+  "versao": "0.4.0",
+  "titulo": "Marca sozinho, leitor, celular, busca rápida e muito mais",
   "itens": [
     {
       "tipo": "novo",
-      "texto": "Faça um tema com qualquer imagem: ela vira o fundo e as cores do app saem dela. Fica em Ajustes, Aparência."
+      "texto": "O app percebe o que você está vendo na Crunchyroll ou lendo no navegador e pergunta se quer marcar. Dá para deixar marcando sozinho, em Ajustes."
     },
     {
       "tipo": "novo",
-      "texto": "Traga sua lista de animes e mangás do MyAnimeList pelo nome de usuário, em Ajustes: situação, episódio ou capítulo em que parou e nota."
+      "texto": "Ler no app: abre o site do mangá ou manhua sem pop-up, rola a página sozinho e salva o capítulo."
     },
     {
       "tipo": "novo",
-      "texto": "Lista privada também dá: exporte no site e escolha o arquivo no app."
+      "texto": "Busca rápida com Ctrl+Alt+G, por cima de qualquer programa: abre uma obra, um jogo ou marca mais um."
     },
     {
       "tipo": "novo",
-      "texto": "A ficha de cada anime e mangá tem o botão Ver no MyAnimeList."
+      "texto": "Estante no celular pelo Wi-Fi de casa: leia o QR code em Ajustes."
     },
     {
       "tipo": "novo",
-      "texto": "Animes que estão na Crunchyroll já vêm com o botão Assistir na Crunchyroll."
+      "texto": "Página Descobrir: sugestões a partir das suas notas, jogos de graça da Epic e promoções do que está na sua fila."
     },
     {
       "tipo": "novo",
-      "texto": "O app acha os jogos instalados pela Epic Games, Battle.net e Steam: adicione todos de uma vez e abra direto por aqui."
+      "texto": "Metas por semana ou mês, limite de horas de jogo, sequência de dias e conquistas."
     },
     {
       "tipo": "novo",
-      "texto": "Horas dos jogos da Steam contam sozinhas, sem escolher o programa."
+      "texto": "Retrospectiva em imagem, para salvar ou colar no Discord."
     },
     {
-      "tipo": "correcao",
-      "texto": "Obras importadas como completas não contam mais como terminadas neste ano na Retrospectiva. Quem já trouxe do AniList pode trazer de novo para acertar as datas."
+      "tipo": "novo",
+      "texto": "Seu progresso pode ir para o MyAnimeList. Ligue em Ajustes."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Busca de filmes de cinema, e as horas que você já tinha nos jogos da Steam."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Até 12 imagens de tema, com troca por dia ou por parte do dia."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.3.0/TheGaming.exe",
-    "sha256": "ac248f386296335cebe57730af160e9953b353711b2262b7a89d89513abd3e0f"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.4.0/TheGaming.exe",
+    "sha256": "305260041b7bed75ed0f31f8daaa303405180d2cf1267f058e7867bbd997be05"
   }
 }
