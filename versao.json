@@ -1,54 +1,38 @@
 {
-  "versao": "0.7.0",
-  "titulo": "Cortar clipes, pasta única e status no Discord",
+  "versao": "0.8.0",
+  "titulo": "Clipes para TikTok, página do jogo e animes da temporada",
   "itens": [
     {
       "tipo": "novo",
-      "texto": "Cortar: no player, marque o começo e o fim da jogada. O vídeo sai no tamanho que cabe no Discord e já fica copiado, é só dar Ctrl+V."
+      "texto": "Corte em pé, para TikTok, Shorts e Reels: escolha a parte da tela arrastando o quadro, ou use a tela toda com o fundo desfocado."
     },
     {
       "tipo": "novo",
-      "texto": "Jogos da Área de Trabalho: em Jogos, escolha os atalhos e abra tudo pelo app. Também dá para escolher o atalho na ficha do jogo."
+      "texto": "Texto e câmera lenta no corte, com prévia em cima do vídeo."
     },
     {
       "tipo": "novo",
-      "texto": "Juntar num vídeo: escolha vários clipes e faça uma montagem."
+      "texto": "Página do jogo: clique na capa e veja as horas por semana, os clipes, a rotina, as anotações e o que tocou jogando."
     },
     {
       "tipo": "novo",
-      "texto": "Clipes com estrela, nome e busca. Em Liberar espaço, você separa os antigos e manda para a Lixeira."
+      "texto": "Abre junto: escolha programas para abrir com o jogo, como o Discord e o Spotify."
     },
     {
       "tipo": "novo",
-      "texto": "Ao fechar um jogo, um aviso mostra quanto tempo você jogou e abre os clipes novos."
+      "texto": "Continuações: quando anunciarem, marcarem data ou estrear a continuação de um anime que você terminou, o app avisa e põe na fila com um clique. Todas ficam em Descobrir."
     },
     {
       "tipo": "novo",
-      "texto": "Pasta dos baixados: mostre onde você baixa animes, séries, filmes e mangás, e o app liga cada arquivo à ficha certa."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Chegou um episódio ou capítulo na pasta: o app avisa, e ele aparece em Hoje, pronto para abrir."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Mostrar no Discord o que você está vendo ou lendo, com a capa. Ligue em Ajustes."
-    },
-    {
-      "tipo": "correcao",
-      "texto": "As miniaturas dos clipes ainda demoravam muito para ser criadas, uns 20 segundos cada. Agora levam menos de 1."
-    },
-    {
-      "tipo": "correcao",
-      "texto": "Salvar a ficha de um jogo da Epic Games ou da Battle.net estragava o link dele. Os que já tinham estragado foram consertados."
+      "texto": "Animes da temporada: tudo o que está saindo agora, por popularidade, nota ou dia da semana."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.7.0/Tsuzuku.exe",
-    "sha256": "1acdfbc396a4338ca3ae1d0211bfc4d8d018c6ec053c89bc245013a226759f87"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.8.0/Tsuzuku.exe",
+    "sha256": "87788f32712f314f92d8975809ce12066545bcdbdae04b4bddd5b3b80fea4c6f"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.7.0/Tsuzuku-Instalador.exe",
-    "sha256": "cc45b20dfce566096367d95ba0043d80a243f088200ddadaa2a9031294e32959"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.8.0/Tsuzuku-Instalador.exe",
+    "sha256": "c8f20268834303da9f64a22091b2dff53fb96a33666b47a06b8359b37be42645"
   }
 }
