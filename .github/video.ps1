@@ -13,15 +13,15 @@ if ((Get-ChildItem $t -Recurse -File).Count -lt 5) { throw 'nao criou os videos'
 $aviso = Join-Path $env:RUNNER_TEMP 'vid.json'; $env:TG_AUTOTESTE = $aviso; $env:TG_DIR = Join-Path $env:RUNNER_TEMP 'dados-vid'
 function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$env:TG_DIR\dados.db',timeout=20);r=c.execute(sys.argv[1]).fetchall();c.commit();print(json.dumps(r))" $sql }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
+Add-Type @'
 using System;using System.Text;using System.Runtime.InteropServices;
 public static class K {
-  delegate bool F(IntPtr h, IntPtr l); public struct R { public int L, T, Ri, B; }
+  delegate bool F(IntPtr h, IntPtr l); public struct R { public int L, T, Ri, B; } public struct Pt { public int X, Y; }
   [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
-  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref System.Drawing.Point p);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Pt p);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -46,7 +46,7 @@ foreach ($k in 'YAMATO'.ToCharArray()) { [K]::Tecla([byte][char]$k) }; Start-Sle
 Espera 'baixa o player e abre o episodio 1' { (Banco "SELECT COUNT(*) FROM videos WHERE pos>1") -eq '[[1]]' } 150
 $h = [K]::Acha('Yamato - Ep. 1 - Tsuzuku'); if ($h -eq [IntPtr]::Zero) { throw 'Nao achei a janela do player' }
 [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 660, 0) | Out-Null; Start-Sleep 1
-$r = New-Object K+R; [K]::GetClientRect($h, [ref]$r) | Out-Null; $o = New-Object Drawing.Point 0, 0; [K]::ClientToScreen($h, [ref]$o) | Out-Null
+$r = New-Object K+R; [K]::GetClientRect($h, [ref]$r) | Out-Null; $o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
 [K]::SetCursorPos($o.X + 300, $o.Y + 200) | Out-Null; Start-Sleep -Milliseconds 300; [K]::SetCursorPos($o.X + 320, $o.Y + 220) | Out-Null; Start-Sleep -Milliseconds 400
 $f = Foto 'player'
 $c = $f.GetPixel($o.X + [int]($r.Ri / 2), $o.Y + [int]($r.B * 0.4)); Write-Host "meio da tela: $c"
@@ -64,7 +64,7 @@ Espera 'vai sozinho para o episodio 2' { [K]::Acha('Yamato - Ep. 2 - Tsuzuku') -
 Espera 'fechar a janela fecha o mpv' { -not (Get-Process mpv -ErrorAction SilentlyContinue) } 20
 
 $h = [K]::Acha('Tsuzuku'); [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 700, 0) | Out-Null; Start-Sleep 1
-$o = New-Object Drawing.Point 0, 0; [K]::ClientToScreen($h, [ref]$o) | Out-Null
+$o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
 [K]::Clica($o.X + 70, $o.Y + 226); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
 $f = Foto 'clipes'; $cores = @{}; for ($x = 240; $x -lt 960; $x += 6) { for ($y = 190; $y -lt 420; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }
 Write-Host "cores nas miniaturas: $($cores.Count)"; if ($cores.Count -lt 5) { throw 'As miniaturas dos clipes nao apareceram' }
