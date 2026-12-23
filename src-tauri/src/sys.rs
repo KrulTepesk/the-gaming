@@ -2,7 +2,10 @@
 use crate::tracker::Snap;
 
 #[cfg(windows)]
-pub const AUMID: &str = "com.krul.thegaming";
+pub const AUMID: &str = "com.krul.thegaming"; // o da barra de tarefas: trocar soltaria o icone fixado
+/// O dos avisos. O Windows guarda para sempre o nome da primeira vez, entao nome novo pede codigo novo.
+#[cfg(windows)]
+const AVISOS: &str = "com.krul.tsuzuku";
 
 #[cfg(windows)]
 mod imp {
@@ -385,7 +388,8 @@ mod imp {
 
     /// Da nome e icone aos avisos do Windows.
     pub fn register(icon: &str) {
-        let k = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AUMID}"));
+        let k = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AVISOS}"));
+        unsafe { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{AUMID}"))); }
         reg_set(PCWSTR(k.as_ptr()), w!("DisplayName"), "Tsuzuku");
         reg_set(PCWSTR(k.as_ptr()), w!("IconUri"), icon);
         // clicar no aviso abre o app
@@ -422,7 +426,7 @@ mod imp {
                 "<toast activationType=\"protocol\" launch=\"the-gaming:abrir\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{bt}</toast>",
                 x(title), x(body)
             )))?;
-            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&ToastNotification::CreateToastNotification(&d)?)
+            ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AVISOS))?.Show(&ToastNotification::CreateToastNotification(&d)?)
         };
         let _ = f();
     }

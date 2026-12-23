@@ -133,6 +133,7 @@ Section "Uninstall"
   Delete "$DESKTOP\${NOME}.lnk"
   DeleteRegKey HKCU "${UN}"
   DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.krul.thegaming"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\com.krul.tsuzuku"
   DeleteRegKey HKCU "Software\Classes\the-gaming"
   DeleteRegValue HKCU "${RUN}" "Tsuzuku"
   ; a estante (dados) fica guardada de proposito

@@ -1,5 +1,13 @@
 [
   {
+    "versao": "0.6.2",
+    "data": "2026-12-23",
+    "titulo": "Avisos com o nome certo",
+    "itens": [
+      {"tipo": "correcao", "texto": "Os avisos do Windows ainda apareciam como The Gaming. Agora aparecem como Tsuzuku, com o ícone novo."}
+    ]
+  },
+  {
     "versao": "0.6.1",
     "data": "2026-12-23",
     "titulo": "Clipes do Discord juntos por jogo",

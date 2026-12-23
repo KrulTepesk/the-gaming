@@ -30,6 +30,8 @@ Confere 'trocou os atalhos' ((Test-Path "$mesa\Tsuzuku.lnk") -and (Test-Path "$m
 Confere 'manteve abrir com o Windows' ((Get-ItemProperty $run).Tsuzuku -eq "`"$exe`" --bandeja")
 Confere 'aparece em Aplicativos' ((Get-ItemProperty $un).DisplayName -eq 'Tsuzuku' -and (Get-ItemProperty $un).DisplayVersion -eq $versao)
 $http | Stop-Process -Force
+$av = 'HKCU:\Software\Classes\AppUserModelId'
+Confere 'avisos com o nome novo' ((Get-ItemProperty "$av\com.krul.tsuzuku").DisplayName -eq 'Tsuzuku' -and (Test-Path (Get-ItemProperty "$av\com.krul.tsuzuku").IconUri) -and -not (Test-Path "$av\com.krul.thegaming"))
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms; New-Item -ItemType Directory -Force prints | Out-Null; Start-Sleep 3
 try { $t = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $t.Width, $t.Height; [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $f.Save("$PWD/prints/instalado.png") } catch {}
 
