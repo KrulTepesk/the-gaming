@@ -1,0 +1,72 @@
+# Num Windows de verdade: baixa o player, toca um video de uma cor so e confere, pela cor dos pixels,
+# que o video aparece por tras e os controles por cima. Depois ve se o episodio foi marcado e se os clipes tem miniatura.
+$ErrorActionPreference = 'Stop'
+if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y --no-progress | Out-Null; $env:Path += ';C:\ProgramData\chocolatey\bin' }
+$t = Join-Path $env:RUNNER_TEMP 'pc'; $ani = "$t\Animes"; $env:TG_VIDEOS = "$t\Videos"; $lol = "$t\Videos\NVIDIA\League of Legends"; $dis = "$t\Videos\Discord Clips"
+New-Item -ItemType Directory -Force $ani, $lol, $dis, prints | Out-Null
+"1`n00:00:00,000 --> 00:00:40,000`nLegenda de teste: ação, coração`n" | Set-Content "$t\l.srt" -Encoding utf8
+foreach ($n in '01', '02') { ffmpeg -v error -y -f lavfi -i 'color=c=0x2060C0:s=1280x720:r=30:d=30' -f lavfi -i 'sine=330:d=30' -f lavfi -i 'sine=660:d=30' -i "$t\l.srt" -map 0 -map 1 -map 2 -map 3 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:a:0 language=jpn -metadata:s:a:1 language=por -metadata:s:s:0 language=por "$ani\[Fan] Yamato - $n.mkv" }
+ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1280x720:r=30:d=9' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$lol\League of Legends 2026.12.20 - 21.33.10.05.DVR.mp4"
+ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$dis\League_of_Legends_2026-12-22_10-11-12.mp4"
+if ((Get-ChildItem $t -Recurse -File).Count -lt 5) { throw 'nao criou os videos' }
+
+$aviso = Join-Path $env:RUNNER_TEMP 'vid.json'; $env:TG_AUTOTESTE = $aviso; $env:TG_DIR = Join-Path $env:RUNNER_TEMP 'dados-vid'
+function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$env:TG_DIR\dados.db',timeout=20);r=c.execute(sys.argv[1]).fetchall();c.commit();print(json.dumps(r))" $sql }
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing.Common, System.Drawing.Primitives @'
+using System;using System.Text;using System.Runtime.InteropServices;
+public static class K {
+  delegate bool F(IntPtr h, IntPtr l); public struct R { public int L, T, Ri, B; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(F f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref System.Drawing.Point p);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  public static IntPtr Acha(string fim) { IntPtr r = IntPtr.Zero; EnumWindows((h, x) => { var s = new StringBuilder(300); GetWindowTextW(h, s, 300); if (IsWindowVisible(h) && s.ToString().EndsWith(fim)) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static void Clica(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(120); mouse_event(2, 0, 0, 0, UIntPtr.Zero); mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+  public static void Tecla(params byte[] k) { foreach (var x in k) keybd_event(x, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); Array.Reverse(k); foreach (var x in k) keybd_event(x, 0, 2, UIntPtr.Zero); System.Threading.Thread.Sleep(60); }
+}
+'@
+function Foto($nome) {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $b.Width, $b.Height
+  [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $f.Save("$PWD/prints/$nome.png")
+  $m = New-Object IO.MemoryStream; $f.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); Write-Host "FOTO $nome $([Convert]::ToBase64String($m.ToArray()))"; $f
+}
+function Espera($texto, $teste, $vezes = 60) { for ($i = 0; $i -lt $vezes; $i++) { if (& $teste) { Write-Host "ok: $texto"; return }; if ($p.HasExited) { throw "O app fechou sozinho em: $texto" }; Start-Sleep 1 }; Foto 'falhou' | Out-Null; if (Test-Path "$env:TG_DIR\player.log") { Get-Content "$env:TG_DIR\player.log" -Tail 60 | Out-Host }; throw "Falhou: $texto" }
+$p = Start-Process ./Tsuzuku.exe -PassThru
+Espera 'a janela abre' { Test-Path $aviso } 120
+Banco "INSERT INTO items(kind,title,status,progress,total,minutes,local,created,updated) VALUES('anime','Yamato','andamento',0,12,24,'$ani',1,1)" | Out-Null
+[K]::Tecla(0x11, 0x12, 0x47); Start-Sleep 5
+foreach ($k in 'YAMATO'.ToCharArray()) { [K]::Tecla([byte][char]$k) }; Start-Sleep 1; [K]::Tecla(0x0D)
+Espera 'baixa o player e abre o episodio 1' { (Banco "SELECT COUNT(*) FROM videos WHERE pos>1") -eq '[[1]]' } 150
+$h = [K]::Acha('Yamato - Ep. 1 - Tsuzuku'); if ($h -eq [IntPtr]::Zero) { throw 'Nao achei a janela do player' }
+[K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 660, 0) | Out-Null; Start-Sleep 1
+$r = New-Object K+R; [K]::GetClientRect($h, [ref]$r) | Out-Null; $o = New-Object Drawing.Point 0, 0; [K]::ClientToScreen($h, [ref]$o) | Out-Null
+[K]::SetCursorPos($o.X + 300, $o.Y + 200) | Out-Null; Start-Sleep -Milliseconds 300; [K]::SetCursorPos($o.X + 320, $o.Y + 220) | Out-Null; Start-Sleep -Milliseconds 400
+$f = Foto 'player'
+$c = $f.GetPixel($o.X + [int]($r.Ri / 2), $o.Y + [int]($r.B * 0.4)); Write-Host "meio da tela: $c"
+if ([Math]::Abs($c.R - 0x20) -gt 25 -or [Math]::Abs($c.G - 0x60) -gt 25 -or [Math]::Abs($c.B - 0xC0) -gt 25) { throw 'O video nao aparece atras dos controles' }
+$achou = $false; for ($y = $r.B - 110; $y -lt $r.B - 50; $y++) { $c = $f.GetPixel($o.X + 30, $o.Y + $y); if ($c.R -gt 220 -and $c.G -lt 110 -and $c.B -lt 100) { $achou = $true } }
+if (-not $achou) { throw 'Os controles nao aparecem por cima do video' }
+Write-Host 'ok: video atras, controles na frente'
+# clique no meio pausa: prova que o mouse chega na pagina, e nao no mpv
+[K]::Clica($o.X + 320, $o.Y + 220); Start-Sleep 7; $a = Banco 'SELECT pos FROM videos'; Start-Sleep 6; $b = Banco 'SELECT pos FROM videos'
+if ($a -ne $b) { throw "O clique nao pausou: $a $b" }; Write-Host 'ok: clique pausa'
+[K]::Tecla(0x20)
+Espera 'marca o episodio no fim' { (Banco "SELECT progress FROM items WHERE title='Yamato'") -eq '[[1.0]]' } 60
+Espera 'vai sozinho para o episodio 2' { [K]::Acha('Yamato - Ep. 2 - Tsuzuku') -ne [IntPtr]::Zero } 40
+[K]::PostMessageW([K]::Acha('Yamato - Ep. 2 - Tsuzuku'), 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+Espera 'fechar a janela fecha o mpv' { -not (Get-Process mpv -ErrorAction SilentlyContinue) } 20
+
+$h = [K]::Acha('Tsuzuku'); [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 700, 0) | Out-Null; Start-Sleep 1
+$o = New-Object Drawing.Point 0, 0; [K]::ClientToScreen($h, [ref]$o) | Out-Null
+[K]::Clica($o.X + 70, $o.Y + 226); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
+$f = Foto 'clipes'; $cores = @{}; for ($x = 240; $x -lt 960; $x += 6) { for ($y = 190; $y -lt 420; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }
+Write-Host "cores nas miniaturas: $($cores.Count)"; if ($cores.Count -lt 5) { throw 'As miniaturas dos clipes nao apareceram' }
+Write-Host 'ok: clipes com miniatura'
+$p | Stop-Process -Force; Start-Sleep 1

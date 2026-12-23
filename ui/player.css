@@ -1,0 +1,36 @@
+@font-face{font-family:Dela;src:url(f/dela.woff2)}@font-face{font-family:Zen;font-weight:500;src:url(f/zen500.woff2)}@font-face{font-family:Zen;font-weight:700;src:url(f/zen700.woff2)}
+:root{--acc:#ff5347;--acc-ink:#191b22;--ink:#f3efe4;--mute:#b9bcc6;--sup:#191b22f2;--sup2:#2d313c;color-scheme:dark}
+*{box-sizing:border-box;margin:0}html,body{height:100%;background:transparent}
+body{color:var(--ink);font:500 15px/1.4 Zen,"Segoe UI",sans-serif;overflow:hidden;user-select:none}
+[hidden]{display:none!important}button,input,select{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#tela{position:fixed;inset:0}
+.c{transition:opacity .18s}.quieto{cursor:none}.quieto .c{opacity:0;pointer-events:none}
+header{position:fixed;inset:0 0 auto;padding:20px 26px 60px;background:linear-gradient(#0e1015d9,#0e101500);pointer-events:none}
+h1{font:400 22px/1.2 Dela,"Yu Gothic UI";overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header p{color:var(--mute);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+footer{position:fixed;inset:auto 0 0;padding:70px 18px 14px;background:linear-gradient(#0e101500,#0e1015e6 60%)}
+.bar{display:flex;align-items:center;gap:4px}.esp{flex:1}
+.b{height:42px;min-width:42px;border-radius:7px;display:grid;place-items:center;padding:0 8px;white-space:nowrap}.b svg{width:23px;height:23px;fill:currentColor}.b:hover{background:#f3efe426}.b.g svg{width:29px;height:29px}.b:disabled{opacity:.3;pointer-events:none}
+.txt{padding:0 13px;font-weight:700}.b[aria-expanded=true]{background:var(--ink);color:#191b22}.p{background:var(--acc)!important;color:var(--acc-ink)}
+#tempo{font-variant-numeric:tabular-nums;margin-left:10px;white-space:nowrap}
+#tl{position:relative;height:26px;margin:0 6px}.tr{position:absolute;inset:10px 0;background:#f3efe440;border-radius:3px;overflow:hidden}#tl:hover .tr{inset:8px 0}.tr i{position:absolute;inset:0 auto 0 0;width:0}#tp{background:var(--acc)}#tb{background:#f3efe440}
+#tcap i{width:3px;background:#0e1015;transform:translateX(-1px)}
+#ti{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}#ti:focus-visible+output{outline:2px solid var(--acc)}
+#tt{position:absolute;bottom:28px;transform:translateX(-50%);background:var(--ink);color:#191b22;border-radius:5px;padding:3px 9px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;opacity:0;pointer-events:none}#tl:hover #tt{opacity:1}
+input[type=range]{accent-color:var(--acc)}#vol{width:92px}
+#painel{position:fixed;z-index:4;right:18px;bottom:84px;width:min(390px,calc(100vw - 36px));max-height:calc(100vh - 130px);overflow-y:auto;background:var(--sup);border-radius:10px;padding:16px}
+#painel h2{font:400 17px/1.2 Dela,"Yu Gothic UI";margin-bottom:10px}#painel h2:not(:first-child){margin-top:20px}
+.op{display:flex;width:100%;gap:12px;align-items:center;text-align:left;padding:9px 11px;border-radius:6px}.op:hover{background:var(--sup2)}.op[aria-pressed=true]{background:var(--ink);color:#191b22;font-weight:700}.op[aria-pressed=true] small{color:#4a4d57}.op span{flex:1;min-width:0}.op small{display:block;color:var(--mute);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aj{display:flex;align-items:center;gap:6px;padding:5px 11px}.aj>span{flex:1}.aj .b{height:34px;min-width:36px;background:var(--sup2)}.aj output{min-width:66px;text-align:center;font-variant-numeric:tabular-nums}
+#painel>.txt{width:100%;background:var(--sup2);margin-top:8px}
+#espera{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;background:#0e1015;text-align:center;padding:30px}#espera b{font:400 22px Dela,"Yu Gothic UI"}#espera p{color:var(--mute);max-width:52ch}#espera i{width:280px;height:6px;border-radius:3px;background:var(--sup2);overflow:hidden;display:none}#espera i.on{display:block;margin-top:8px}#espera u{display:block;height:100%;width:0;background:var(--acc)}#espera .txt{background:var(--sup2);margin-top:10px}
+.roda{width:38px;height:38px;border:4px solid var(--sup2);border-top-color:var(--acc);border-radius:50%;animation:r 1s linear infinite}@keyframes r{to{transform:rotate(1turn)}}
+#espera.carrega{background:none;pointer-events:none}#espera.carrega b,#espera.carrega p{display:none}
+#pular{position:fixed;z-index:2;right:24px;bottom:104px;background:var(--ink);color:#191b22}#pular:hover{background:#fff}
+#fim{position:fixed;z-index:3;right:24px;bottom:104px;background:var(--sup);border-radius:10px;padding:16px 18px;max-width:380px}#fim p{color:var(--mute)}#fim b{display:block;margin:3px 0 14px;font:400 18px/1.25 Dela,"Yu Gothic UI"}#fim div{display:flex;gap:8px}#fim .txt{background:var(--sup2)}
+#flash{position:fixed;left:50%;top:14%;transform:translateX(-50%);background:var(--sup);padding:8px 18px;border-radius:7px;font-weight:700;font-size:18px;opacity:0;transition:opacity .15s;font-variant-numeric:tabular-nums}#flash.on{opacity:1}
+#av{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);max-width:80vw}#av div{background:var(--ink);color:#191b22;padding:11px 18px;border-radius:7px;font-weight:700}
+.tec{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;padding:4px 11px;color:var(--mute)}.tec b{color:var(--ink)}
+@media(max-width:860px){[data-a=menos],[data-a=mais],#vol{display:none}}
+@media(max-width:620px){.txt[data-p],[data-p=aj],#bant,#bprox{display:none}header{padding:12px 14px 40px}h1{font-size:16px}#tempo{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.roda{animation-duration:3s}.c,#flash{transition:none}}

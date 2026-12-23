@@ -209,7 +209,7 @@ fn rename_install(app: &AppHandle) -> Option<()> {
     Some(())
 }
 
-fn sha(b: &[u8]) -> String {
+pub fn sha(b: &[u8]) -> String {
     Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 

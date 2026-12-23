@@ -1,5 +1,16 @@
 [
   {
+    "versao": "0.6.0",
+    "data": "2026-12-23",
+    "titulo": "Player de vídeo, clipes e o que você tem baixado",
+    "itens": [
+      {"tipo": "novo", "texto": "Aba Clipes: os clipes do NVIDIA App e do Discord, separados por jogo. Se você salva em outra pasta, escolha em Pastas."},
+      {"tipo": "novo", "texto": "Player de vídeo no app: troca legenda e dublagem, abre arquivos de legenda e de áudio, acerta atraso e tamanho, pula a abertura e volta de onde você parou. Na primeira vez ele baixa 44 MB."},
+      {"tipo": "novo", "texto": "Anime, série e filme baixados: escolha a pasta ou o arquivo na ficha e assista pelo app. O episódio é marcado sozinho no fim."},
+      {"tipo": "novo", "texto": "Mangá, manhua e manhwa baixados: abra pastas de imagens, .cbz e .zip no leitor do app."}
+    ]
+  },
+  {
     "versao": "0.5.0",
     "data": "2026-12-23",
     "titulo": "Agora é Tsuzuku",

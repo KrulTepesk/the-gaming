@@ -2,7 +2,7 @@
 let recL=[],dk='';let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
 const f={kind:'',st:'andamento',q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
 const ATALHOS=['Ctrl+Alt+G','Ctrl+Shift+Space','Alt+Space','Ctrl+Alt+F',''];
-const PAG={hoje:'Hoje',estante:'Estante',descobrir:'Descobrir',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
+const PAG={hoje:'Hoje',estante:'Estante',descobrir:'Descobrir',clipes:'Clipes',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
 const TEMA={'':'Noite',papel:'Papel',neon:'Neon',lua:'Lua de sangue',mata:'Floresta'};
 const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
 const item=id=>itens.find(x=>x.id===+id);
@@ -55,6 +55,20 @@ async descobrir(){
   <div class="topo" style="align-items:center;margin-top:36px"><h2 style="margin:0">Para você</h2>${recL.length?chips({'':'Tudo',ver:'Para ver',ler:'Para ler'},dk,'dk'):''}</div>
   ${rc.erro?`<p class="erro">${esc(rc.erro)}</p>`:vis.length?`<div class="res">${vis.slice(0,24).map(x=>`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}</div><small class="mute">Porque você curtiu ${esc(x.por.length>40?x.por.slice(0,38).trim()+'…':x.por)}</small><div class="linha" style="flex-wrap:nowrap"><button class="bt" data-a="recpega" data-id="${x.source_id}">Adicionar</button><button class="bt" style="width:auto;padding:4px 10px" data-a="recno" data-id="${x.source_id}" aria-label="Não quero ${esc(x.title)}" title="Não quero">×</button></div></div>`).join('')}</div><p style="margin-top:20px"><button class="lk" data-a="recnovo">Procurar de novo</button></p>`
   :`<p class="mute" style="margin-top:14px">${recL.length?'Nada desse tipo agora.':'Dê nota 7 ou mais aos animes e mangás que você gostou. As sugestões saem deles.'}</p>`}`;
+},
+async clipes(){
+  cl=await call('clipes');const tot=cl.clipes.length,por=new Map();
+  cl.clipes.forEach((c,n)=>{if(cf&&c.fonte!==cf)return;if(!por.has(c.jogo))por.set(c.jogo,[]);por.get(c.jogo).push([c,n])});
+  if(cj&&!por.has(cj)&&!cl.clipes.some(c=>c.jogo===cj))cj='';
+  const fs=cl.fontes.filter(x=>cl.clipes.some(c=>c.fonte===x.id)),cb=`<div class="linha"><button class="bt" data-a="pastas">Pastas</button><button class="bt" data-a="abrevideo">Abrir um vídeo</button></div>`;
+  const fc=fs.length>1?chips({'':'Todos',...Object.fromEntries(fs.map(x=>[x.id,esc(x.nome)]))},cf,'cf'):'';
+  const arte=g=>{const i=itens.find(x=>x.kind==='jogo'&&x.title===g);return i?mini(i,'jogo'):`<span class="im"><span class="semimg">${glifo('jogo')}</span></span>`};
+  if(cj){const l=por.get(cj)||[];return`<p><button class="lk" data-a="cj" data-v="">Todos os jogos</button></p><div class="topo" style="margin-top:10px"><h1>${esc(cj)}</h1>${cb}</div><div class="filtros"><span class="mute">${pl(l.length,'clipe','clipes')}</span>${fc}<button class="lk" data-a="cjnome">Mudar o nome da sessão</button></div>
+    ${l.length?`<div class="clips">${l.slice(0,cn).map(x=>clip(...x)).join('')}</div>${l.length>cn?'<p style="margin-top:22px"><button class="bt" data-a="cmais">Mostrar mais</button></p>':''}`:'<p class="mute">Nenhum clipe desse programa neste jogo.</p>'}`}
+  return`<div class="topo"><h1>Clipes</h1>${cb}</div>
+  ${tot?`<div class="filtros"><span class="mute">${pl(tot,'clipe','clipes')} de ${pl(new Set(cl.clipes.map(c=>c.jogo)).size,'jogo','jogos')}</span>${fc}</div>
+  ${[...por].map(([g,l])=>`<section class="sj"><header>${arte(g)}<h2>${esc(g)}</h2><button class="lk" data-a="cj" data-v="${esc(g)}">${l.length>4?`Ver os ${n1(l.length)}`:'Abrir'}</button></header><div class="clips um">${l.slice(0,4).map(x=>clip(...x)).join('')}</div></section>`).join('')}`
+  :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">Nenhum clipe por enquanto</h2><p>${cl.fontes.some(x=>x.existe)?'As pastas estão ligadas, mas ainda não têm vídeos. Confira se são as certas.':'Diga onde o NVIDIA App e o Discord salvam os seus clipes.'}</p><button class="bt p" data-a="pastas">Escolher as pastas</button></div>`}`;
 },
 async musicas(){
   const [a,b]=faixa(per);const [t,h]=await Promise.all([call('top',{from:a,to:b}),call('history')]);
@@ -123,7 +137,7 @@ async ajustes(){
   ${op('Cópia de segurança','Salva tudo num arquivo na pasta Downloads.','<button class="bt" data-a="exportar">Salvar cópia</button>')}${op('Restaurar uma cópia','Troca tudo o que está aqui pelo que está no arquivo.','<label class="bt" style="cursor:pointer">Escolher arquivo<input type="file" id="fi" accept=".json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>')}
   ${op('Agenda e novidades',syncing?'Atualizando agora…':conf.sync_at?`Atualizada ${new Date(conf.sync_at*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.${conf.sync_err?' '+esc(conf.sync_err):''}`:'Ainda não atualizou.',`<button class="bt" data-a="sync" ${syncing?'disabled':''}>Atualizar agora</button>`)}
   <h2>Versão ${esc(conf.version)}</h2>${op('Atualizações',up?.new?`A ${esc(up.new.versao)} já está disponível.`:up?.err?esc(up.err):`Procuro versão nova a cada 5 minutos.${up?.checked?` Última vez: ${new Date(up.checked*1000).toLocaleTimeString('pt-BR',{timeStyle:'short'})}.`:''}`,up?.new?'<button class="bt p" data-a="atualizar">Atualizar agora</button>':'<button class="bt" data-a="procurar">Procurar atualização</button>')}${op('Novidades','O que mudou em cada versão.','<button class="bt" data-a="novidades">Ver novidades</button>')}
-  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, MyAnimeList, TVmaze (CC BY-SA), MangaDex, Steam, Epic Games, Cinemeta, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
+  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, MyAnimeList, TVmaze (CC BY-SA), MangaDex, Steam, Epic Games, Cinemeta, Deezer e Wikipédia. O player de vídeo é o mpv. Seus registros ficam só neste computador.</p></div>`;
 }};
 const dias=s=>{const h=parseInt(s.replace('.',''));return s.includes(' h')&&h>=48?pl(Math.round(h/24),'dia','dias'):s};
 const ONDE=[['crunchyroll.com','Assistir na Crunchyroll'],['com.epicgames.launcher:','Jogar pela Epic Games'],['battlenet:','Jogar pela Battle.net'],['steam:','Jogar pela Steam'],['netflix.com','Assistir na Netflix'],['primevideo.com','Assistir no Prime Video']];
@@ -242,7 +256,8 @@ function ficha(i){
   const fa=faltam(i);
   abre(`${cab(novo?'Adicionar na mão':esc(i.title))}<form id="fic" class="ficha k-${i.kind}"><div><button type="button" class="capa edita" id="fcapa" data-a="fimg" aria-label="Trocar imagem">${capa(i)}</button>
   <button type="button" class="bt" data-a="fimg" style="width:100%;margin-top:12px">Trocar imagem</button>
-  ${i.id&&read(i)&&/^https?:/i.test(i.link||'')?`<button type="button" class="bt p" data-a="ler" data-id="${i.id}" style="width:100%;margin-top:8px">Ler no app</button><button type="button" class="bt" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">Abrir no navegador</button>`:i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
+  ${i.id&&!j?i.local?`<button type="button" class="bt p" data-a="tocar" data-id="${i.id}" style="width:100%;margin-top:8px">${read(i)?'Ler do PC':'Assistir do PC'}</button>`:'':j&&i.id?`<button type="button" class="bt" data-a="verclipes" data-v="${esc(i.title)}" style="width:100%;margin-top:8px">Ver os clipes</button>`:''}
+  ${i.id&&read(i)&&/^https?:/i.test(i.link||'')?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ler" data-id="${i.id}" style="width:100%;margin-top:8px">Ler no app</button><button type="button" class="bt" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">Abrir no navegador</button>`:i.link?`<button type="button" class="bt ${i.local?'':'p'}" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
   <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.source!=='imdb'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}${i.id&&i.mal_id?` · <button type="button" class="lk" data-a="vermal" data-id="${i.id}">Ver no MyAnimeList</button>`:''}</p>
   <div class="campos">${inp('title','Título','w6','required')}
   ${novo?`<label>Tipo<select name="kind">${Object.entries(KIND).map(([k,t])=>`<option value="${k}" ${k===i.kind?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
@@ -252,10 +267,37 @@ function ficha(i){
   ${inp('link',j?'Link para abrir o jogo':'Link de onde você '+(read(i)?'lê':'assiste'),'w6','placeholder="https://"')}
   ${j?`<label class="w6">Programa do jogo (para contar as horas)<input name="exe" list="procs" value="${esc(i.exe||'')}" placeholder="Abra o jogo e escolha na lista"><datalist id="procs"></datalist></label>`:''}
   <label class="w6">${j?'Anotações':'Onde eu parei mesmo?'}<textarea name="notes" placeholder="${j?'Build, metas, o que falta fazer':'Quem é quem e o que estava acontecendo'}">${esc(i.notes||'')}</textarea></label></div>
+  ${i.id&&!j?`<div class="nopc"><b>No seu PC</b><div id="nopc">${nopc(i)}</div></div>`:''}
   <div class="linha" style="margin-top:18px"><button class="bt p">${novo?'Adicionar':'Salvar'}</button>${novo?'':`<button type="button" class="lk" data-a="apagar" data-id="${i.id}" style="margin-left:auto">Tirar da estante</button>`}</div></div></form>`);
-  const fo=$('#fic');fo._i=i;fo._cover=undefined;
+  const fo=$('#fic');fo._i=i;fo._cover=undefined;if(i.id&&i.local)listaPc(i);
   if(j)tenta(async()=>{const l=await call('procs');if($('#procs'))$('#procs').innerHTML=l.map(p=>`<option value="${esc(p)}">`).join('')});
 }
+/* ---------- arquivos da obra no PC ---------- */
+const nopc=i=>i.local?`<p class="cam" title="${esc(i.local)}">${esc(i.local)}</p><div class="linha"><button type="button" class="lk" data-a="lpasta" data-id="${i.id}">Mudar pasta</button><button type="button" class="lk" data-a="larq" data-id="${i.id}">Mudar arquivo</button><button type="button" class="lk" data-a="ltira" data-id="${i.id}">Desligar</button></div><div id="larqs"><p class="mute">Lendo a pasta…</p></div>`
+  :`<p class="mute">${read(i)?'Tem os capítulos baixados? Vale pasta com imagens, .cbz e .zip.':i.kind==='filme'?'Tem o filme baixado? Escolha o arquivo e assista por aqui.':'Tem os episódios baixados? Escolha a pasta e assista por aqui.'}</p><div class="linha" style="margin-top:8px">${i.kind==='filme'?'':`<button type="button" class="bt" data-a="lpasta" data-id="${i.id}">Escolher pasta</button>`}<button type="button" class="bt" data-a="larq" data-id="${i.id}">Escolher arquivo</button>${i.kind==='filme'?`<button type="button" class="lk" data-a="lpasta" data-id="${i.id}">Escolher uma pasta</button>`:''}</div>`;
+async function listaPc(i){
+  const e=$('#larqs');if(!e)return;let r;try{r=await call('local_lista',{id:i.id})}catch(x){e.innerHTML=`<p class="erro">${esc(x)}</p>`;return}
+  const l=r.lista,ler=read(i),t=new Set(l.map(x=>x.temp).filter(x=>x!=null)).size>1;if(!l.length){e.innerHTML='<p class="mute">Não tem mais nada nessa pasta.</p>';return}
+  if(!$('#larqs'))return;e.innerHTML=`<div class="arqs">${l.map((x,n)=>{const v=x.visto||x.num!=null&&i.kind!=='filme'&&(i.kind==='serie'?(x.temp??i.season)<i.season||(x.temp??i.season)===i.season&&x.num<=i.progress:x.num<=i.progress);
+    return`<button type="button" class="arq ${v?'visto':''}" data-a="tocar" data-id="${i.id}" data-v="${esc(x.path)}" ${n===r.prox?'data-prox':''} title="${esc(x.nome)}"><b class="num">${x.num!=null&&i.kind!=='filme'?(t&&x.temp?`T${x.temp} · `:'')+(ler?'Cap. ':'Ep. ')+n1(x.num):esc(x.nome)}</b><small>${v?(ler?'Lido':'Visto'):x.pos>(ler?0:15)&&x.dur?(ler?`Página ${x.pos+1} de ${x.dur}`:`Faltam ${dur(x.dur-x.pos)}`):x.tipo==='fora'?'Abre em outro programa':''}</small></button>`}).join('')}</div>`;
+  const p=$('[data-prox]',e);if(p)p.parentNode.scrollTop=p.offsetTop-p.parentNode.offsetTop-60;
+}
+async function poeLocal(id,pasta,tirar=false){
+  const l=await call('local_poe',{id,pasta,tirar});if(!l)return;await loadItens();const i=item(id),n=l.length,fo=$('#fic'),d=[...new FormData(fo)],cp=fo._cover;ficha(i);for(const[k,v]of d)if($('#fic').elements[k])$('#fic').elements[k].value=v;$('#fic')._cover=cp;$('.nopc').scrollIntoView({block:'nearest'});
+  aviso(tirar?'Desligado. Os arquivos continuam no seu PC.':read(i)?`Achei ${pl(n,'capítulo','capítulos')}.`:i.kind==='filme'?'Pronto, já dá para assistir por aqui.':`Achei ${pl(n,'vídeo','vídeos')}.`);
+}
+/* ---------- clipes ---------- */
+let cl={clipes:[],fontes:[]},cj='',cf='',cq='',cn=60;const minis=new Map();
+const dataC=t=>{const d=new Date(t*1000),h=new Date();h.setHours(0,0,0,0);const n=Math.floor((h-new Date(d).setHours(0,0,0,0))/864e5+.5),hr=d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});return(n===0?'Hoje':n===1?'Ontem':d.toLocaleDateString('pt-BR',{day:'numeric',month:'long',...(d.getFullYear()!==h.getFullYear()?{year:'numeric'}:{})}))+', '+hr};
+const relogio=s=>{s=Math.round(s);const m=Math.floor(s/60);return`${m>=60?Math.floor(m/60)+':'+String(m%60).padStart(2,'0'):m}:${String(s%60).padStart(2,'0')}`};
+const clip=(c,n)=>`<article class="clip"><button class="cv" data-a="clip" data-n="${n}" aria-label="Assistir ${esc(c.nome)}"><span class="cm" data-m="${n}">${glifo('filme')}</span><span class="cd num"></span></button><div class="ci"><div><b>${dataC(c.ts)}</b><small class="mute">${esc(c.fonte==='nvidia'?'NVIDIA App':c.fonte==='discord'?'Discord':cl.fontes.find(f=>f.id===c.fonte)?.nome||'')} · ${n1(c.tam/1048576)} MB</small></div><button class="lk" data-a="clipmais" data-n="${n}" aria-label="Mais opções do clipe">Mais</button></div></article>`;
+function poeMini(e,r){if(r?.img)e.innerHTML=`<img src="${r.img}" alt="">`;if(r?.dur)e.nextElementSibling.textContent=relogio(r.dur)}
+const fila=[];let ocup=0;function puxa(){while(ocup<3&&fila.length){const e=fila.shift(),c=cl.clipes[e.dataset.m];if(!e.isConnected||!c)continue;ocup++;call('miniatura',{path:c.path}).then(r=>{if(r?.img)minis.set(c.path,r);poeMini(e,r)}).catch(()=>{}).finally(()=>{ocup--;puxa()})}}
+const olho=new IntersectionObserver(l=>{for(const x of l)if(x.isIntersecting){olho.unobserve(x.target);const c=cl.clipes[x.target.dataset.m],r=c&&minis.get(c.path);if(r)poeMini(x.target,r);else{fila.push(x.target);puxa()}}},{rootMargin:'300px'});
+const pastas=()=>abre(`${cab('Pastas dos clipes')}<p class="mute">Se você mudou onde os clipes são salvos, escolha a pasta aqui.</p>${cl.fontes.map(x=>{const ex=x.id!=='nvidia'&&x.id!=='discord';return`<div class="op"><div><b>${esc(x.nome)}</b><p class="cam">${x.pasta?esc(x.pasta)+(x.existe?x.auto?' (achei sozinho)':'':' (não achei essa pasta agora)'):'Não achei a pasta. Escolha onde ficam.'}</p></div><div class="linha" style="flex-wrap:nowrap">${!x.auto?`<button class="lk" data-a="cptira" data-id="${ex?'extra':x.id}" data-v="${esc(x.pasta||'')}">${ex?'Tirar':'Voltar ao automático'}</button>`:''}${ex?'':`<button class="bt" data-a="cpasta" data-id="${x.id}">${x.pasta?'Mudar':'Escolher'}</button>`}</div></div>`}).join('')}<p style="margin-top:18px"><button class="bt" data-a="cpasta" data-id="extra">Juntar outra pasta</button></p>`);
+const nomesJ=()=>[...new Set([...cl.clipes.map(c=>c.jogo),...itens.filter(i=>i.kind==='jogo').map(i=>i.title)])].filter(x=>x!=='Outros').sort((a,b)=>a.localeCompare(b));
+const pedeJogo=(t,p,v,k)=>{abre(`${cab(t)}<p class="mute">${p}</p><form id="fcj" class="linha" style="margin-top:14px" data-k="${k}" data-v="${esc(v)}"><input name="j" list="lcj" required autofocus autocomplete="off" placeholder="Nome do jogo" aria-label="Nome do jogo" style="flex:1"><datalist id="lcj">${nomesJ().map(x=>`<option value="${esc(x)}">`).join('')}</datalist><button class="bt p">Salvar</button></form>`);$('#fcj input').focus()};
+
 async function salvaFicha(fo){
   const i=fo._i,d=Object.fromEntries(new FormData(fo)),o={};
   for(const k of['title','kind','status','link','notes','exe'])if(k in d)o[k]=d[k].trim()||null;
@@ -378,6 +420,13 @@ const A={
   async teltroca(){mostraTel(await call('tel',{on:true,trocar:true}));aviso('Código trocado. Os celulares precisam ler de novo.')},
   sugsim:()=>call('sug_resp',{k:sg.k,sim:true}),sugnao:()=>call('sug_resp',{k:sg.k,sim:false}),
   ler:b=>call('ler',{id:+b.dataset.id}),
+  tocar:b=>call('assistir',{id:+b.dataset.id,path:b.dataset.v||null}),lpasta:b=>poeLocal(+b.dataset.id,true),larq:b=>poeLocal(+b.dataset.id,false),ltira:b=>poeLocal(+b.dataset.id,false,true),
+  verclipes(b){$('#dlg').close();cj=b.dataset.v;cf='';cn=60;return vai('clipes')},cj(b){cj=b.dataset.v;cn=60;return vai('clipes')},cf(b){cf=b.dataset.v;return render()},async cmais(){cn+=60;await render()},pastas,abrevideo:()=>call('assistir',{}),
+  clip(b){const c=cl.clipes[b.dataset.n],l=cl.clipes.filter(x=>x.jogo===c.jogo&&(!cf||x.fonte===cf)).map(x=>x.path);return call('assistir',{path:c.path,lista:l,titulo:c.jogo})},
+  clipmais(b){const c=cl.clipes[b.dataset.n],p=esc(c.path);abre(`${cab(esc(c.nome))}<p class="cam">${p}</p><div class="linha" style="margin-top:16px"><button class="bt p" data-a="clip" data-n="${b.dataset.n}">Assistir</button><button class="bt" data-a="carq" data-v="${p}" data-c="1">Copiar para colar no Discord</button><button class="bt" data-a="carq" data-v="${p}">Mostrar na pasta</button><button class="bt" data-a="cmove" data-v="${p}">Mudar de jogo</button></div>`)},
+  async carq(b){await call('arquivo',{path:b.dataset.v,copiar:!!b.dataset.c});if(b.dataset.c)aviso('Copiado. É só dar Ctrl+V na conversa.')},
+  cmove:b=>pedeJogo('Mudar de jogo','De qual jogo é este clipe?',b.dataset.v,'path'),cjnome:()=>pedeJogo('Mudar o nome da sessão','Se você escrever o nome de outra sessão, as duas viram uma só.',cj,'de'),
+  async cpasta(b){if(await call('clip_pasta',{id:b.dataset.id,tirar:null})){await render();pastas()}},async cptira(b){await call('clip_pasta',{id:b.dataset.id,tirar:b.dataset.v});await render();pastas()},
   async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O Tsuzuku vai abrir junto com o Windows.')},
   async exportar(){const p=await call('export',{name:`tsuzuku-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
   malexp:()=>call('open_url',{url:'https://myanimelist.net/panel.php?go=export'}),
@@ -399,6 +448,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='fic')return salvaFicha(t);
   if(t.id==='nmeta'){await call('add_meta',{tipo:t.t.value,valor:+t.v.value,periodo:t.p.value});return render()}
   if(t.id==='fmcid')return ligaMal(t);
+  if(t.id==='fcj'){const j=t.j.value.trim(),k=t.dataset.k;await call('clip_jogo',{path:k==='path'?t.dataset.v:null,de:k==='de'?t.dataset.v:null,jogo:j});if(k==='de')cj=j;$('#dlg').close();return render()}
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
   if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
@@ -466,7 +516,7 @@ async function usaFundo(arq){
 function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===pag?'aria-current="page"':''}>${t}</button>`).join('')}
 async function vai(p){pag=p;f.q='';navega();await render();$('#main').scrollTop=0;$('#main').focus()}
 let nr=0;
-async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
+async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;if(pag==='clipes')$$('.cm',m).forEach(x=>olho.observe(x));if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
 function player(){
   const t=tocando,p=$('#player');if(!t){p.innerHTML='';return}
   const ic={prev:'M3 2h2v12H3zM14 2v12L6 8z',next:'M11 2h2v12h-2zM2 2l8 6-8 6z',play:'M3 1l11 7-11 7z',pause:'M3 2h4v12H3zM9 2h4v12H9z'};

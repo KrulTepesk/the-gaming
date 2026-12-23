@@ -72,10 +72,11 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS metas(id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, valor REAL NOT NULL, periodo TEXT NOT NULL, avisado TEXT);
         CREATE TABLE IF NOT EXISTS mal_fila(item INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS ofertas(key TEXT PRIMARY KEY, tipo TEXT NOT NULL, title TEXT NOT NULL, texto TEXT, url TEXT, img TEXT, fim INTEGER, avisado INTEGER NOT NULL DEFAULT 0, ativa INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE IF NOT EXISTS videos(path TEXT PRIMARY KEY, item INTEGER, pos REAL NOT NULL DEFAULT 0, dur REAL NOT NULL DEFAULT 0, visto INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
-    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT")] {
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT"), ("local", "TEXT")] {
         let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
         if !has {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
@@ -134,9 +135,9 @@ fn to_sql(v: &Value) -> rusqlite::types::Value {
     }
 }
 
-const EDITABLE: [&str; 22] = [
+const EDITABLE: [&str; 23] = [
     "kind", "title", "alt", "cover", "status", "season", "progress", "total", "score", "link",
-    "notes", "genres", "minutes", "fav", "source", "source_id", "seasons", "latest", "latest_s", "exe", "icon", "mal_id",
+    "notes", "genres", "minutes", "fav", "source", "source_id", "seasons", "latest", "latest_s", "exe", "icon", "mal_id", "local",
 ];
 
 /// Cria (sem id) ou altera (com id) um item. So mexe nos campos enviados.

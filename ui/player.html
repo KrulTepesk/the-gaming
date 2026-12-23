@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Player</title><link rel="stylesheet" href="player.css"></head>
+<body>
+<div id="tela"></div>
+<div id="espera"><div class="roda"></div><b id="et">Abrindo…</b><p id="ep"></p><i id="eb"><u></u></i><button class="b txt" id="er" hidden>Tentar de novo</button></div>
+<div id="flash" aria-hidden="true"></div>
+<header class="c"><h1 id="tit"></h1><p id="sub"></p></header>
+<button class="b txt c" id="pular" hidden>Pular abertura</button>
+<div id="fim" hidden><p>A seguir</p><b></b><div><button class="b txt p" id="fja">Assistir agora</button><button class="b txt" id="fnao">Ficar aqui</button></div></div>
+<aside id="painel" class="c" hidden></aside>
+<footer class="c">
+  <div id="tl"><div class="tr"><i id="tb"></i><i id="tp"></i><span id="tcap"></span></div><input id="ti" type="range" min="0" max="1000" step="1" value="0" aria-label="Posição no vídeo"><output id="tt"></output></div>
+  <div class="bar">
+    <button class="b" data-a="ant" id="bant" title="Anterior (Shift+P)" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button>
+    <button class="b g" data-a="play" id="bplay" title="Pausar (Espaço)" aria-label="Tocar ou pausar"></button>
+    <button class="b" data-a="prox" id="bprox" title="Próximo (Shift+N)" aria-label="Próximo"><svg viewBox="0 0 24 24"><path d="M16 4h3v16h-3zM4 4v16l11-8z"/></svg></button>
+    <button class="b" data-a="menos" title="Voltar 10 s (J)" aria-label="Voltar 10 segundos"><svg viewBox="0 0 24 24"><path d="M12 4V1L6 5.500 12 10V7a6 6 0 1 1-6 6H3a9 9 0 1 0 9-9z"/></svg></button>
+    <button class="b" data-a="mais" title="Avançar 10 s (L)" aria-label="Avançar 10 segundos"><svg viewBox="0 0 24 24"><path d="M12 4V1l6 4.500L12 10V7a6 6 0 1 0 6 6h3a9 9 0 1 1-9-9z"/></svg></button>
+    <button class="b" data-a="mudo" id="bvol" title="Mudo (M)" aria-label="Tirar ou voltar o som"></button><input id="vol" type="range" min="0" max="150" value="100" aria-label="Volume">
+    <span id="tempo"></span>
+    <span class="esp"></span>
+    <button class="b txt" data-p="ep" id="bep">Episódios</button>
+    <button class="b txt" data-p="leg">Legenda</button>
+    <button class="b txt" data-p="aud">Áudio</button>
+    <button class="b" data-p="aj" title="Ajustes" aria-label="Ajustes do vídeo"><svg viewBox="0 0 24 24"><path d="M4 6h9v2H4zM17 6h3v2h-3zM14 4h2v6h-2zM4 11h3v2H4zM11 11h9v2h-9zM8 9h2v6H8zM4 16h9v2H4zM17 16h3v2h-3zM14 14h2v6h-2z"/></svg></button>
+    <button class="b" data-a="mini" title="Janelinha no canto (I)" aria-label="Janelinha no canto"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 4h20v16H2zM4 6v12h16V6zM12 12h6v4h-6z"/></svg></button>
+    <button class="b" data-a="cheia" title="Tela cheia (F)" aria-label="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
+  </div>
+</footer>
+<div id="av" role="status"></div>
+<script src="player.js"></script>
+</body></html>

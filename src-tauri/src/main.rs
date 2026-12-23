@@ -2,7 +2,9 @@
 mod api;
 mod db;
 mod extras;
+mod local;
 mod mal;
+mod player;
 mod phone;
 mod reader;
 mod watch;
@@ -203,6 +205,311 @@ fn changelog() -> &'static str {
     update::CHANGELOG
 }
 
+/* ---------- clipes ---------- */
+
+fn videos_dir(app: &AppHandle) -> Option<std::path::PathBuf> {
+    std::env::var("TG_VIDEOS").ok().map(Into::into).or_else(|| app.path().video_dir().ok())
+}
+
+fn mapa(c: &Connection, k: &str) -> serde_json::Map<String, Value> {
+    db::setting(c, k).and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+async fn clipes(app: AppHandle, s: State<'_, App>) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let v = videos_dir(&app);
+        let fontes = local::fontes(&a.db.lock().unwrap(), v.clone());
+        let mut l = local::clipes(&fontes, v); // sem segurar o banco enquanto le o disco
+        let c = a.db.lock().unwrap();
+        local::por_jogo(&c, &mut l, &mapa(&c, "clip_alias"), &mapa(&c, "clip_mover"));
+        Ok(json!({"fontes": fontes, "clipes": l}))
+    })
+    .await
+}
+
+/// Poe um clipe em outro jogo, ou renomeia a sessao inteira (`de`), o que tambem junta duas sessoes.
+#[tauri::command]
+fn clip_jogo(s: State<App>, path: Option<String>, de: Option<String>, jogo: String) -> R<()> {
+    let c = s.db.lock().unwrap();
+    let jogo = jogo.trim();
+    if jogo.is_empty() {
+        return Err("Escreva o nome do jogo.".into());
+    }
+    let (k, chave) = match (path, de) {
+        (Some(p), _) => ("clip_mover", p),
+        (_, Some(d)) => {
+            // quem ja apontava para a sessao antiga vai junto
+            for k in ["clip_alias", "clip_mover"] {
+                let mut m = mapa(&c, k);
+                m.values_mut().filter(|v| v.as_str() == Some(d.as_str())).for_each(|v| *v = json!(jogo));
+                db::set_setting(&c, k, &Value::Object(m).to_string()).map_err(e)?;
+            }
+            ("clip_alias", local::chave(&d))
+        }
+        _ => return Ok(()),
+    };
+    let mut m = mapa(&c, k);
+    m.insert(chave, json!(jogo));
+    db::set_setting(&c, k, &Value::Object(m).to_string()).map_err(e)
+}
+
+/// `id` = nvidia, discord ou extra. Devolve false se a pessoa cancelou.
+#[tauri::command]
+async fn clip_pasta(app: AppHandle, s: State<'_, App>, id: String, tirar: Option<String>) -> R<bool> {
+    let a = s.inner().clone();
+    bg(move || {
+        if let Some(p) = tirar {
+            let c = a.db.lock().unwrap();
+            if id == "extra" {
+                let mut l: Vec<String> = db::setting(&c, "clip_extras").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
+                l.retain(|x| *x != p);
+                db::set_setting(&c, "clip_extras", &json!(l).to_string()).map_err(e)?;
+            } else {
+                db::set_setting(&c, if id == "discord" { "clip_discord" } else { "clip_nvidia" }, "").map_err(e)?;
+            }
+            return Ok(true);
+        }
+        let Some(p) = escolhe(&app, "Pasta dos clipes", true, &[]) else { return Ok(false) };
+        let c = a.db.lock().unwrap();
+        match id.as_str() {
+            "nvidia" => db::set_setting(&c, "clip_nvidia", &p),
+            "discord" => db::set_setting(&c, "clip_discord", &p),
+            _ => {
+                let mut l: Vec<String> = db::setting(&c, "clip_extras").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
+                if !l.contains(&p) {
+                    l.push(p);
+                }
+                db::set_setting(&c, "clip_extras", &json!(l).to_string())
+            }
+        }
+        .map_err(e)?;
+        Ok(true)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn miniatura(s: State<'_, App>, path: String) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || Ok(local::miniatura(&a.dir, &path, player::mpv(&a)))).await
+}
+
+#[tauri::command]
+fn arquivo(path: String, copiar: bool) -> R<()> {
+    let p = std::path::Path::new(&path);
+    if !p.exists() {
+        return Err("Esse arquivo não está mais aí.".into());
+    }
+    if if copiar { sys::copy_file(&path) } else { sys::reveal(&path) } { Ok(()) } else { Err("O Windows não deixou. Tente de novo.".into()) }
+}
+
+/* ---------- arquivos no PC ---------- */
+
+/// Janela do Windows para escolher pasta ou arquivo.
+fn escolhe(app: &AppHandle, titulo: &str, pasta: bool, tipos: &[&str]) -> Option<String> {
+    if let Ok(p) = std::env::var("TG_ESCOLHE") {
+        return std::fs::read_to_string(p).ok().filter(|p| cfg!(debug_assertions) && !p.is_empty());
+    }
+    #[cfg(windows)]
+    {
+        let mut d = rfd::FileDialog::new().set_title(titulo);
+        if let Some(w) = ["player", "main"].iter().filter_map(|n| app.get_webview_window(n)).find(|w| w.is_focused().unwrap_or(false)).or_else(|| app.get_webview_window("main")) {
+            d = d.set_parent(&w);
+        }
+        if !tipos.is_empty() {
+            d = d.add_filter("Arquivos que o app abre", tipos);
+        }
+        return if pasta { d.pick_folder() } else { d.pick_file() }.map(|p| p.display().to_string());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (app, titulo, pasta, tipos);
+        None
+    }
+}
+
+/// Liga a obra a uma pasta ou arquivo do PC. Devolve a lista do que achou.
+#[tauri::command]
+async fn local_poe(app: AppHandle, s: State<'_, App>, id: i64, pasta: bool, tirar: bool) -> R<Option<Vec<Value>>> {
+    let a = s.inner().clone();
+    bg(move || {
+        let kind: String = a.db.lock().unwrap().query_row("SELECT kind FROM items WHERE id=?1", [id], |r| r.get(0)).map_err(e)?;
+        let ler = matches!(kind.as_str(), "manga" | "manhua" | "manhwa");
+        let p = if tirar { None } else {
+            let Some(p) = escolhe(&app, if pasta { "Onde está essa obra?" } else { "Qual é o arquivo?" }, pasta, if ler { &["cbz", "zip", "cbr", "rar", "pdf", "epub"] } else { &local::VIDEO }) else { return Ok(None) };
+            Some(p)
+        };
+        let c = a.db.lock().unwrap();
+        let antes: Option<String> = c.query_row("SELECT local FROM items WHERE id=?1", [id], |r| r.get(0)).map_err(e)?;
+        c.execute("UPDATE items SET local=?2 WHERE id=?1", rusqlite::params![id, p]).map_err(e)?;
+        let l = local::lista(&c, id)?;
+        if l.is_empty() && !tirar {
+            c.execute("UPDATE items SET local=?2 WHERE id=?1", rusqlite::params![id, antes]).map_err(e)?;
+            return Err(if ler { "Não achei capítulos nessa pasta. Vale pasta com imagens, .cbz ou .zip." } else { "Não achei nenhum vídeo nessa pasta." }.into());
+        }
+        drop(c);
+        let _ = app.emit("changed", ());
+        Ok(Some(l))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn local_lista(s: State<'_, App>, id: i64) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let c = a.db.lock().unwrap();
+        let l = local::lista(&c, id)?;
+        Ok(json!({"prox": local::proximo(&c, id, &l), "lista": l}))
+    })
+    .await
+}
+
+/// Abre no player ou no leitor. Sem `path`, continua de onde parou; sem `id`, e um video solto.
+#[tauri::command]
+async fn assistir(app: AppHandle, s: State<'_, App>, id: Option<i64>, path: Option<String>, lista: Option<Vec<String>>, titulo: Option<String>) -> R<()> {
+    let a = s.inner().clone();
+    bg(move || {
+        let Some(id) = id else {
+            let nome = |p: &str| std::path::Path::new(p).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            let path = match path {
+                Some(p) => p,
+                None => match escolhe(&app, "Abrir um vídeo", false, &local::VIDEO) { Some(p) => p, None => return Ok(()) },
+            };
+            let l: Vec<String> = lista.filter(|l| l.contains(&path)).unwrap_or_else(|| vec![path.clone()]);
+            let l: Vec<String> = l.into_iter().filter(|p| local::is_video(std::path::Path::new(p))).collect();
+            let idx = l.iter().position(|p| *p == path).ok_or("Esse arquivo não é um vídeo.")?;
+            return player::abre(&app, player::Fila { titulo: titulo.unwrap_or_else(|| nome(&path)), videos: l.iter().map(|p| json!({"path": p, "nome": nome(p)})).collect(), idx, kind: "clipe".into(), item: None });
+        };
+        let (kind, title, l, prox) = {
+            let c = a.db.lock().unwrap();
+            let (k, t): (String, String) = c.query_row("SELECT kind, title FROM items WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(e)?;
+            let l = local::lista(&c, id)?;
+            let p = local::proximo(&c, id, &l);
+            (k, t, l, p)
+        };
+        let idx = path.and_then(|p| l.iter().position(|x| x["path"] == json!(p))).unwrap_or(prox);
+        let v = l.get(idx).ok_or("Escolha antes a pasta ou o arquivo dessa obra.")?;
+        match v["tipo"].as_str() {
+            Some("video") => player::abre(&app, player::Fila { item: Some(id), titulo: title, kind, videos: l, idx }),
+            Some("fora") => { sys::open(v["path"].as_str().unwrap_or("")); Ok(()) }
+            _ => mangapc(&app, id, title, kind, l, idx),
+        }
+    })
+    .await
+}
+
+/* ---------- player ---------- */
+
+#[tauri::command]
+async fn pl_inicia(app: AppHandle, s: State<'_, App>) -> R<()> {
+    let a = s.inner().clone();
+    bg(move || player::inicia(&app, &a)).await
+}
+#[tauri::command]
+fn pl_estado(app: AppHandle) -> Value {
+    player::estado(&app)
+}
+#[tauri::command]
+async fn pl_cmd(app: AppHandle, args: Value) -> R<Value> {
+    bg(move || player::comando(&app, args)).await
+}
+#[tauri::command]
+async fn pl_vai(app: AppHandle, idx: usize) -> R<()> {
+    bg(move || player::vai(&app, idx)).await
+}
+#[tauri::command]
+async fn pl_junta(app: AppHandle, legenda: bool) -> R<bool> {
+    bg(move || {
+        let tipos: Vec<&str> = if legenda { local::LEGENDA.to_vec() } else { local::AUDIO.iter().chain(local::VIDEO.iter()).copied().collect() };
+        let Some(p) = escolhe(&app, if legenda { "Escolha a legenda" } else { "Escolha o áudio da dublagem" }, false, &tipos) else { return Ok(false) };
+        player::junta(&app, legenda, &p).map(|_| true)
+    })
+    .await
+}
+/// Tela cheia, por cima das outras ou janelinha no canto.
+#[tauri::command]
+async fn pl_janela(window: tauri::WebviewWindow, cheia: Option<bool>, mini: Option<bool>) -> R<bool> {
+    if window.label() != "player" {
+        return Ok(false);
+    }
+    if let Some(c) = cheia {
+        window.set_fullscreen(c).map_err(e)?;
+        let _ = window.set_focus();
+    }
+    if let Some(m) = mini {
+        window.set_fullscreen(false).map_err(e)?;
+        window.set_always_on_top(m).map_err(e)?;
+        let (w, h) = if m { (480.0, 270.0) } else { (1180.0, 720.0) };
+        window.set_size(tauri::LogicalSize::new(w, h)).map_err(e)?;
+        if let (true, Ok(Some(t))) = (m, window.current_monitor()) {
+            let (k, p, s) = (t.scale_factor(), t.position(), t.size());
+            let _ = window.set_position(tauri::PhysicalPosition::new(p.x + s.width as i32 - ((w + 34.0) * k) as i32, p.y + s.height as i32 - ((h + 110.0) * k) as i32));
+        } else {
+            let _ = window.center();
+        }
+    }
+    window.is_fullscreen().map_err(e)
+}
+
+/* ---------- leitor de capitulos do PC ---------- */
+
+#[derive(Default)]
+struct MangaPc(Mutex<Value>);
+
+fn mangapc(app: &AppHandle, id: i64, title: String, kind: String, l: Vec<Value>, idx: usize) -> R<()> {
+    *app.state::<MangaPc>().0.lock().unwrap() = json!({"item": id, "titulo": title, "kind": kind, "caps": l, "idx": idx});
+    if let Some(w) = app.get_webview_window("mangapc") {
+        let _ = (w.set_title(&format!("{title} - Tsuzuku")), w.unminimize(), w.show(), w.set_focus());
+        let _ = app.emit_to("mangapc", "abrir", ());
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, "mangapc", WebviewUrl::App("mangapc.html".into())).title(format!("{title} - Tsuzuku")).inner_size(1000.0, 900.0).min_inner_size(420.0, 480.0).center().build().map(|_| ()).map_err(e)
+}
+
+#[tauri::command]
+fn cap_estado(s: State<MangaPc>) -> Value {
+    s.0.lock().unwrap().clone()
+}
+
+/// Abre o capitulo `idx` e diz quantas paginas tem e em qual a pessoa parou.
+#[tauri::command]
+async fn cap_abre(app: AppHandle, s: State<'_, App>, idx: usize) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let st = app.state::<MangaPc>();
+        let v = st.0.lock().unwrap()["caps"][idx].clone();
+        let p = v["path"].as_str().ok_or("Acabou a lista de capítulos.")?;
+        if v["tipo"] == "fora" {
+            sys::open(p);
+            return Err("Esse formato abre no programa padrão do Windows.".into());
+        }
+        let cap = local::abre_cap(std::path::Path::new(p))?;
+        let n = cap.pags.len();
+        *app.state::<local::Manga>().0.lock().unwrap() = Some(cap);
+        st.0.lock().unwrap()["idx"] = json!(idx);
+        let pos: f64 = a.db.lock().unwrap().query_row("SELECT pos FROM videos WHERE path=?1 AND pos<dur-1", [p], |r| r.get(0)).unwrap_or(0.0);
+        Ok(json!({"n": n, "pos": pos, "cap": v}))
+    })
+    .await
+}
+
+/// Guarda a pagina; na ultima, marca o capitulo.
+#[tauri::command]
+fn cap_pagina(app: AppHandle, s: State<App>, idx: usize, pag: usize, total: usize) {
+    let e = app.state::<MangaPc>().0.lock().unwrap().clone();
+    let (id, v) = (e["item"].as_i64(), &e["caps"][idx]);
+    let (Some(id), Some(p)) = (id, v["path"].as_str()) else { return };
+    let fim = pag + 1 >= total;
+    local::guarda(&s.db.lock().unwrap(), p, Some(id), pag as f64, total as f64, fim);
+    if let Some(m) = v["num"].as_f64().filter(|_| fim).and_then(|n| local::terminou(&s, id, None, n)) {
+        let _ = app.emit("marquei", m);
+        let _ = app.emit("changed", ());
+    }
+}
+
 /// Nos testes automaticos, a pagina conta que carregou.
 #[tauri::command]
 fn pronto(info: Value) {
@@ -311,7 +618,7 @@ fn do_task(s: State<App>, id: i64, done: i64) -> R<()> {
 
 #[tauri::command]
 fn settings(s: State<App>) -> R<Value> {
-    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
+    let v = db::rows(&s.db.lock().unwrap(), "SELECT k, v FROM settings WHERE k NOT IN ('recs','tel_token','mal_lista','clip_alias','clip_mover') AND k NOT LIKE 'recno|%'", &[]).map_err(e)?;
     let mut m: serde_json::Map<String, Value> = v.iter().map(|x| (x["k"].as_str().unwrap_or("").to_string(), x["v"].clone())).collect();
     m.insert("autostart".into(), json!(sys::autostart_get()));
     m.insert("version".into(), json!(update::version()));
@@ -806,8 +1113,24 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
+            clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
+        // paginas do capitulo aberto: http://paginas.localhost/NUMERO
+        .register_asynchronous_uri_scheme_protocol("paginas", |ctx, req, resp| {
+            let h = ctx.app_handle().clone();
+            let ok = ctx.webview_label() == "mangapc";
+            let n: Option<usize> = req.uri().path().trim_start_matches('/').split('/').next().and_then(|x| x.parse().ok());
+            std::thread::spawn(move || {
+                let g = h.state::<local::Manga>();
+                let r = n.filter(|_| ok).and_then(|n| local::pagina(g.0.lock().unwrap().as_ref()?, n));
+                let b = tauri::http::Response::builder();
+                resp.respond(match r {
+                    Some((d, t)) => b.header("Content-Type", t).header("Cache-Control", "no-store").body(d),
+                    None => b.status(404).body(vec![]),
+                }.unwrap());
+            });
+        })
         .setup(|app| {
             let dir = std::env::var("TG_DIR").map(Into::into).or_else(|_| app.path().app_local_data_dir())?;
             std::fs::create_dir_all(&dir)?;
@@ -830,6 +1153,9 @@ fn main() {
             app.manage(update::Updater::default());
             app.manage(phone::Phone::default());
             app.manage(reader::Reader::default());
+            app.manage(player::Player::default());
+            app.manage(local::Manga::default());
+            app.manage(MangaPc::default());
             let (k, tel) = {
                 let c = a.db.lock().unwrap();
                 (db::setting(&c, "atalho").unwrap_or(ATALHO.into()), db::setting(&c, "tel").as_deref() == Some("1"))
@@ -868,7 +1194,10 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("erro ao abrir")
-        .run(|_, ev| {
+        .run(|app, ev| {
+            if let tauri::RunEvent::Exit = ev {
+                player::para(app); // guarda onde o video parou
+            }
             // fechar a janela libera a memoria dela, mas a contagem continua na bandeja
             if let tauri::RunEvent::ExitRequested { api, code: None, .. } = ev {
                 api.prevent_exit();

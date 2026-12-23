@@ -202,6 +202,91 @@ mod imp {
         }
     }
 
+    /// Miniatura do video, a mesma do Explorador de Arquivos, e a duracao em segundos.
+    pub fn video_thumb(path: &str) -> (Option<Vec<u8>>, f64) {
+        use windows::Win32::UI::Shell::{IShellItem2, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
+        init();
+        let p = HSTRING::from(path);
+        unsafe {
+            let png = (|| {
+                let f: IShellItemImageFactory = SHCreateItemFromParsingName(&p, None).ok()?;
+                let bmp = f.GetImage(windows::Win32::Foundation::SIZE { cx: 480, cy: 480 }, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+                let r = bitmap_png(bmp);
+                let _ = DeleteObject(bmp.into());
+                r
+            })();
+            let key = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x64440490_4c8b_11d1_8b70_080036b11a03), pid: 3 };
+            let dur = SHCreateItemFromParsingName::<_, _, IShellItem2>(&p, None).and_then(|i| i.GetUInt64(&key)).unwrap_or(0) as f64 / 1e7;
+            (png, dur)
+        }
+    }
+
+    /// Pasta de gravacao escolhida no NVIDIA App (ou no antigo GeForce Experience).
+    pub fn nvidia_dir() -> Option<String> {
+        let k = HSTRING::from("Software\\NVIDIA Corporation\\Global\\ShadowPlay\\NVSPCAPS");
+        ["DefaultPathW", "DefaultPath"].iter().find_map(|n| unsafe {
+            let (v, mut b, mut l) = (HSTRING::from(*n), vec![0u8; 4096], 4096u32);
+            RegGetValueW(HKEY_CURRENT_USER, &k, &v, RRF_RT_ANY, None, Some(b.as_mut_ptr() as _), Some(&mut l)).ok().ok()?;
+            let w: Vec<u16> = b[..l as usize].chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).take_while(|x| *x != 0).collect();
+            let s = String::from_utf16(&w).ok()?.trim_end_matches('\\').to_string();
+            (s.len() > 2 && s.as_bytes()[1] == b':').then_some(s)
+        })
+    }
+
+    /// Mostra o arquivo selecionado no Explorador.
+    pub fn reveal(path: &str) -> bool {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn().is_ok()
+    }
+
+    /// Copia o arquivo, como o Ctrl+C do Explorador: da para colar no Discord.
+    pub fn copy_file(path: &str) -> bool {
+        use windows::Win32::System::{DataExchange::*, Memory::*};
+        let mut b: Vec<u8> = vec![20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]; // DROPFILES, em UTF-16
+        b.extend(path.encode_utf16().chain([0, 0]).flat_map(|x| x.to_le_bytes()));
+        unsafe {
+            let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, b.len()) else { return false };
+            let p = GlobalLock(h) as *mut u8;
+            if p.is_null() || OpenClipboard(None).is_err() {
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len());
+            let _ = GlobalUnlock(h);
+            let _ = EmptyClipboard();
+            let ok = SetClipboardData(15, Some(windows::Win32::Foundation::HANDLE(h.0))).is_ok();
+            let _ = CloseClipboard();
+            ok
+        }
+    }
+
+    /// Amarra o programa filho ao app: se o app fechar de qualquer jeito, o Windows fecha o filho.
+    pub fn tie(child: &std::process::Child) {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, System::JobObjects::*};
+        static JOB: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+        unsafe {
+            let j = *JOB.get_or_init(|| {
+                let Ok(j) = CreateJobObjectW(None, None) else { return 0 };
+                let mut i = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+                i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let _ = SetInformationJobObject(j, JobObjectExtendedLimitInformation, &i as *const _ as _, std::mem::size_of_val(&i) as u32);
+                j.0 as isize
+            });
+            if j != 0 {
+                let _ = AssignProcessToJobObject(HANDLE(j as _), HANDLE(child.as_raw_handle()));
+            }
+        }
+    }
+
+    /// O mpv entra como janela filha; ela vai para tras da pagina, que e transparente e tem os controles.
+    pub fn mpv_behind(parent: isize) -> bool {
+        use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::*};
+        unsafe {
+            let Ok(h) = FindWindowExW(Some(HWND(parent as _)), None, w!("mpv"), None) else { return false };
+            SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).is_ok()
+        }
+    }
+
     pub fn open(url: &str) -> bool {
         let u = HSTRING::from(url);
         unsafe { ShellExecuteW(None, w!("open"), &u, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL).0 as isize > 32 }
@@ -366,6 +451,11 @@ mod imp {
 mod imp {
     use super::*;
     pub fn old_install() -> Option<std::path::PathBuf> { None }
+    pub fn tie(_: &std::process::Child) {}
+    pub fn video_thumb(_: &str) -> (Option<Vec<u8>>, f64) { (None, 0.0) }
+    pub fn nvidia_dir() -> Option<String> { std::env::var("TG_NVIDIA").ok() }
+    pub fn reveal(_: &str) -> bool { true }
+    pub fn copy_file(_: &str) -> bool { true }
     pub fn init() {}
     /// Em teste, le a musica de um arquivo JSON.
     pub fn now_playing() -> Option<Snap> {
