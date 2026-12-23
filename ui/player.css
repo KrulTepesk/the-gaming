@@ -50,3 +50,5 @@ input[type=range]{accent-color:var(--acc)}#vol{width:92px}
 #prev{position:fixed;inset:0;overflow:hidden;pointer-events:none}.fat{position:absolute;pointer-events:none}.fat.corta{pointer-events:auto;cursor:ew-resize;outline:3px solid #ffc83d;box-shadow:0 0 0 9999px #0e1015b3}
 .fat p{position:absolute;left:6%;right:6%;margin:0;text-align:center;font-family:Anton,sans-serif;font-weight:400;line-height:1.733;color:#fff;-webkit-text-stroke-color:#000;paint-order:stroke fill;overflow-wrap:break-word}
 .fat.inteiro{border-radius:10px;outline:3px solid #ffc83d;background:linear-gradient(#5b6070,#2d313c 45%,#5b6070);overflow:hidden}.fat.inteiro i{position:absolute;left:0;right:0;top:50%;aspect-ratio:16/9;transform:translateY(-50%);background:#0e1015 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23b9bcc6' d='M7 4l13 8-13 8z'/%3E%3C/svg%3E") center/26px no-repeat}
+#tmom button{position:absolute;top:-1px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#ffb02e;border:2px solid #0e1015;z-index:2;padding:0}#tmom button:hover{transform:scale(1.35)}
+#painel>.txt[data-cmom]{margin:0 0 6px}

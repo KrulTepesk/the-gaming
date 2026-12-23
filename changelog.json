@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.9.0",
+    "data": "2026-12-23",
+    "titulo": "Montagem melhor, clipes menores e limite por jogo",
+    "itens": [
+      {"tipo": "melhoria", "texto": "A janela abre do tamanho e no lugar em que você deixou."},
+      {"tipo": "melhoria", "texto": "Os cortes usam a sua placa NVIDIA e ficam bem mais rápidos. Se preferir como era, desligue em Ajustes."},
+      {"tipo": "melhoria", "texto": "Juntar num vídeo agora deixa usar só um pedaço de cada clipe, sai em pé, tem passagem de um para o outro e música de fundo do seu PC."},
+      {"tipo": "novo", "texto": "Diminuir clipes: refaz os antigos num tamanho menor, no mesmo lugar. O original vai para a Lixeira."},
+      {"tipo": "novo", "texto": "Clipes repetidos: quando o NVIDIA App e o Discord gravaram a mesma jogada, escolha com qual ficar. Fica em Liberar espaço."},
+      {"tipo": "novo", "texto": "O player marca os momentos mais barulhentos do clipe. Aperte G para pular para o próximo."},
+      {"tipo": "novo", "texto": "Limite de horas por dia para cada jogo, na página dele."},
+      {"tipo": "melhoria", "texto": "Os programas que abrem junto com o jogo abrem também quando você não usa o Jogar."},
+      {"tipo": "melhoria", "texto": "A busca rápida acha também os clipes que têm nome."},
+      {"tipo": "correcao", "texto": "Clipes em pé apareciam sem miniatura."}
+    ]
+  },
+  {
     "versao": "0.8.0",
     "data": "2026-12-23",
     "titulo": "Clipes para TikTok, página do jogo e animes da temporada",

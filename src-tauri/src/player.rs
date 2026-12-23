@@ -158,6 +158,7 @@ pub fn abre(app: &AppHandle, fila: Fila) -> R<()> {
     let (w, h) = app.get_webview_window("main").and_then(|m| Some(m.inner_size().ok()?.to_logical::<f64>(m.scale_factor().ok()?))).map(|x| (x.width.max(1100.0), x.height.max(680.0))).unwrap_or((1180.0, 720.0));
     let j = WebviewWindowBuilder::new(app, "player", WebviewUrl::App("player.html".into()))
         .title(titulo).inner_size(w, h).min_inner_size(420.0, 240.0).center().transparent(cfg!(windows)).build().map_err(|e| e.to_string())?;
+    crate::janela_lembra(&j, "janela_player");
     let h = app.clone();
     j.on_window_event(move |ev| if let tauri::WindowEvent::Destroyed = ev {
         let h = h.clone();

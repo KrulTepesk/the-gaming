@@ -86,6 +86,9 @@ pub fn init(c: &Connection) -> Result<()> {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
         }
     }
+    if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('metas') WHERE name='item'", [], |r| r.get::<_, bool>(0))? {
+        c.execute("ALTER TABLE metas ADD COLUMN item INTEGER REFERENCES items(id) ON DELETE CASCADE", [])?;
+    }
     // ate a 0.6.3, salvar a ficha punha https:// na frente do link da Epic e da Battle.net
     c.execute("UPDATE items SET link=substr(link,9) WHERE link LIKE 'https://com.epicgames.launcher://%' OR link LIKE 'https://battlenet://%'", [])?;
     // o que conta como musica: o navegador so entra se a pessoa ligar em Ajustes
@@ -274,7 +277,10 @@ pub fn mark(c: &Connection, id: i64, season: i64, num: f64) -> std::result::Resu
 
 /// Inicio do periodo da meta em segundos (semana comeca na segunda).
 pub fn period_start(c: &Connection, p: &str) -> i64 {
-    let sql = if p == "mes" {
+    let sql = if p == "dia" {
+        // o dia vira as 5 da manha: quem joga de madrugada ainda esta no mesmo dia
+        "SELECT CAST(strftime('%s','now','localtime','-5 hours','start of day','+5 hours','utc') AS INTEGER)"
+    } else if p == "mes" {
         "SELECT CAST(strftime('%s','now','localtime','start of month','utc') AS INTEGER)"
     } else {
         "SELECT CAST(strftime('%s','now','localtime','start of day','weekday 0','-6 days','utc') AS INTEGER)"
@@ -284,15 +290,18 @@ pub fn period_start(c: &Connection, p: &str) -> i64 {
 
 /// Metas com o andamento do periodo atual.
 pub fn metas(c: &Connection) -> Result<Vec<Value>> {
-    let mut l = rows(c, "SELECT * FROM metas ORDER BY id", &[])?;
+    let mut l = rows(c, "SELECT m.*, i.title AS jogo FROM metas m LEFT JOIN items i ON i.id=m.item ORDER BY m.id", &[])?;
     for m in &mut l {
         let de = period_start(c, m["periodo"].as_str().unwrap_or("semana"));
         let sql = match m["tipo"].as_str().unwrap_or("") {
             "ep" => "SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND i.kind IN ('anime','serie','filme')",
             "cap" => "SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND i.kind IN ('manga','manhua','manhwa')",
-            _ => "SELECT SUM(seconds)/3600.0 FROM sessions WHERE ts>=?1",
+            // a sessao que comecou antes da virada conta so a parte de depois
+            _ => "SELECT SUM(MIN(seconds, ts+seconds-?1))/3600.0 FROM sessions WHERE ts+seconds>?1 AND (?2 IS NULL OR item=?2)",
         };
-        let v: f64 = c.query_row(sql, [de], |r| r.get::<_, Option<f64>>(0))?.unwrap_or(0.0).max(0.0);
+        let j = m["item"].as_i64();
+        let mut st = c.prepare_cached(sql)?;
+        let v: f64 = if st.parameter_count() == 2 { st.query_row(params![de, j], |r| r.get::<_, Option<f64>>(0)) } else { st.query_row([de], |r| r.get::<_, Option<f64>>(0)) }?.unwrap_or(0.0).max(0.0);
         m["feito"] = json!(v);
         m["de"] = json!(de);
     }
@@ -309,10 +318,12 @@ pub fn metas_due(c: &Connection) -> Vec<(String, String)> {
             continue;
         }
         let _ = c.execute("UPDATE metas SET avisado=?2 WHERE id=?1", params![m["id"].as_i64(), de]);
-        let p = if m["periodo"] == "mes" { "no mês" } else { "na semana" };
+        let p = match m["periodo"].as_str() { Some("mes") => "no mês", Some("dia") => "hoje", _ => "na semana" };
         let un = |a: &'static str, b: &'static str| if v == 1.0 { a } else { b };
+        let hs = if v == 0.5 { "meia hora".to_string() } else { format!("{} {}", v.to_string().replace('.', ","), un("hora", "horas")) };
         out.push(match m["tipo"].as_str().unwrap_or("") {
-            "limite" => ("Limite de jogo".into(), format!("Você passou de {v} {} {p}.", un("hora", "horas"))),
+            "limite" if !m["jogo"].is_null() => (m["jogo"].as_str().unwrap_or("").into(), format!("Você passou de {hs} {p}.")),
+            "limite" => ("Limite de jogo".into(), format!("Você passou de {hs} {p}.")),
             "ep" => ("Meta batida!".into(), format!("{v} {} {p}.", un("episódio", "episódios"))),
             "cap" => ("Meta batida!".into(), format!("{v} {} {p}.", un("capítulo", "capítulos"))),
             _ => ("Meta batida!".into(), format!("{v} {} de jogo {p}.", un("hora", "horas"))),

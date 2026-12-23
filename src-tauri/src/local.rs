@@ -351,10 +351,10 @@ fn mini_chave(path: &str, m: &std::fs::Metadata) -> String {
 }
 
 /// Um quadro do video, em JPG pequeno. Pega o quadro-chave mais perto: achar o ponto exato demora bem mais.
-fn mini_mpv(mpv: &Path, path: &str, t: &Path) -> Option<Vec<u8>> {
+fn mini_mpv(mpv: &Path, path: &str, t: &Path, onde: &str) -> Option<Vec<u8>> {
     std::fs::create_dir_all(t).ok()?;
     let mut cmd = std::process::Command::new(mpv);
-    cmd.args(["--no-config", "--no-terminal", "--load-scripts=no", "--ytdl=no", "--no-audio", "--no-sub", "--frames=1", "--start=10%", "--hr-seek=no", "--vd-lavc-threads=2", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display()));
+    cmd.args(["--no-config", "--no-terminal", "--load-scripts=no", "--ytdl=no", "--no-audio", "--no-sub", "--frames=1", "--hr-seek=no", "--vd-lavc-threads=2", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--start={onde}")).arg(format!("--vo-image-outdir={}", t.display()));
     crate::player::discreto(&mut cmd);
     // dentro do app (sem console), o mpv grava a imagem e nao fecha: por isso nao espera ele sair
     cmd.arg("--").arg(path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -390,7 +390,7 @@ fn mini_faz(dir: &Path, path: &str, mpv: Option<&Path>) -> Option<PathBuf> {
     let _ = std::fs::create_dir_all(&d);
     let n = N.fetch_add(1, SeqCst);
     let t0 = std::time::Instant::now();
-    let b = mpv.and_then(|x| mini_mpv(x, path, &d.join(format!("{k}-{n}")))).or_else(|| sys::video_thumb(path))?;
+    let b = mpv.and_then(|x| mini_mpv(x, path, &d.join(format!("{k}-{n}")), "10%")).or_else(|| sys::video_thumb(path))?;
     let t1 = t0.elapsed();
     let _ = std::fs::write(d.join(format!("{k}.txt")), sys::video_dur(path).to_string());
     if std::env::var("TG_AUTOTESTE").is_ok() {
@@ -402,6 +402,30 @@ fn mini_faz(dir: &Path, path: &str, mpv: Option<&Path>) -> Option<PathBuf> {
     std::fs::write(&t, b).ok()?;
     std::fs::rename(&t, &arq).ok()?;
     Some(arq)
+}
+
+/// A imagem do video num certo segundo, para escolher o pedaco na montagem.
+pub fn quadro(dir: &Path, path: &str, s: f64, mpv: &Path) -> Option<String> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    if !is_video(Path::new(path)) {
+        return None;
+    }
+    let b = mini_mpv(mpv, path, &dir.join("minis").join(format!("q-{}", N.fetch_add(1, SeqCst))), &format!("{:.2}", s.max(0.0)))?;
+    Some(format!("data:image/jpeg;base64,{}", sys::b64(&b)))
+}
+
+/// Momentos mais barulhentos do clipe, guardados junto da miniatura.
+pub fn momentos(dir: &Path, path: &str, mpv: &Path) -> Vec<(f64, f64)> {
+    let Some(m) = std::fs::metadata(path).ok().filter(|_| is_video(Path::new(path))) else { return vec![] };
+    let arq = dir.join("minis").join(format!("{}.som", mini_chave(path, &m)));
+    if let Some(v) = std::fs::read(&arq).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+        return v;
+    }
+    let Some(p) = crate::som::pcm(mpv, &dir.join("cortes"), path, Some(1200.0)) else { return vec![] };
+    let v = crate::som::momentos(&p);
+    let _ = std::fs::create_dir_all(dir.join("minis"));
+    let _ = std::fs::write(&arq, json!(v).to_string());
+    v
 }
 
 /// Miniatura (data URL) e duracao.
@@ -510,7 +534,7 @@ mod tests {
             std::fs::copy(&v, &c).unwrap();
             let c = c.display().to_string();
             let t = std::time::Instant::now();
-            let a = mini_mpv(Path::new(&m), &c, &d).map(|b| b.len());
+            let a = mini_mpv(Path::new(&m), &c, &d, "10%").map(|b| b.len());
             let (ta, t) = (t.elapsed(), std::time::Instant::now());
             let b = sys::video_thumb(&c).map(|b| b.len());
             let (tb, t) = (t.elapsed(), std::time::Instant::now());

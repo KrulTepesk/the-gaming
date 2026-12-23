@@ -13,6 +13,7 @@ mod reader;
 mod watch;
 mod stores;
 mod sync;
+mod som;
 mod sys;
 mod temporada;
 mod tracker;
@@ -295,6 +296,22 @@ async fn junto(app: AppHandle, s: State<'_, App>, id: i64, path: Option<String>,
     .await
 }
 
+/// Quando cada jogo esteve aberto (ou foi aberto pelo app) pela ultima vez.
+static JUNTO: std::sync::LazyLock<Mutex<std::collections::HashMap<i64, Instant>>> = std::sync::LazyLock::new(Default::default);
+
+/// O jogo foi aberto por fora do app: abre junto o que a pessoa escolheu.
+/// Num jogo que fecha a cada partida, so vale de novo depois de meia hora parado.
+fn junto_por_fora(a: &App, id: i64) {
+    let faz_pouco = JUNTO.lock().unwrap().insert(id, Instant::now()).is_some_and(|t| t.elapsed() < Duration::from_secs(1800));
+    let c = a.db.lock().unwrap();
+    if faz_pouco || db::setting(&c, "junto_fora").as_deref() == Some("0") {
+        return;
+    }
+    let l: Vec<Value> = c.query_row("SELECT junto FROM items WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0)).ok().flatten().and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
+    drop(c);
+    abre_junto(&l);
+}
+
 /// Abre o que a pessoa pediu para abrir junto, menos o que ja esta aberto.
 fn abre_junto(l: &[Value]) {
     if l.is_empty() {
@@ -341,6 +358,7 @@ async fn jogar(s: State<'_, App>, id: i64) -> R<()> {
     bg(move || {
         let (abre, link, junto): (Option<String>, Option<String>, Option<String>) = a.db.lock().unwrap().query_row("SELECT abre, link, junto FROM items WHERE id=?1 AND kind='jogo'", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(|_| "Esse jogo saiu da estante.")?;
         let l: Vec<Value> = junto.and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
+        JUNTO.lock().unwrap().insert(id, Instant::now());
         if !l.is_empty() {
             sys::init();
             abre_junto(&l);
@@ -540,13 +558,53 @@ async fn clip_apaga(app: AppHandle, s: State<'_, App>, paths: Vec<String>) -> R<
 /* ---------- cortar e juntar ---------- */
 
 #[tauri::command]
-async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, fx: Option<corte::Fx>, nome: String, jogo: String) -> R<Value> {
+async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, fx: Option<corte::Fx>, mont: Option<corte::Mont>, nome: String, jogo: String) -> R<Value> {
     let a = s.inner().clone();
-    bg(move || corte::faz(&app, &a, partes, limite, mudo, fx.unwrap_or_default(), nome, jogo)).await
+    bg(move || corte::faz(&app, &a, partes, limite, mudo, fx.unwrap_or_default(), mont, nome, jogo)).await
 }
 #[tauri::command]
 fn corta_para(app: AppHandle) {
     corte::para(&app)
+}
+
+/// Musica do PC para a montagem.
+#[tauri::command]
+async fn escolhe_musica(app: AppHandle) -> R<Option<String>> {
+    bg(move || Ok(escolhe(&app, "Música de fundo", false, &["mp3", "m4a", "flac", "ogg", "opus", "wav", "aac", "wma"]))).await
+}
+#[tauri::command]
+async fn quadro(s: State<'_, App>, path: String, t: f64) -> R<Option<String>> {
+    let a = s.inner().clone();
+    bg(move || Ok(player::mpv(&a).and_then(|m| local::quadro(&a.dir, &path, t, &m)))).await
+}
+#[tauri::command]
+async fn duracao(s: State<'_, App>, path: String) -> R<f64> {
+    let a = s.inner().clone();
+    bg(move || Ok(player::mpv(&a).and_then(|m| corte::sonda(&m, &path)).map(|i| i.dur).unwrap_or(0.0))).await
+}
+#[tauri::command]
+async fn momentos(s: State<'_, App>, path: String) -> R<Vec<(f64, f64)>> {
+    let a = s.inner().clone();
+    bg(move || Ok(player::mpv(&a).map(|m| local::momentos(&a.dir, &path, &m)).unwrap_or_default())).await
+}
+
+/// Refaz os clipes num tamanho menor, em segundo plano. So vale para clipes das pastas de clipes.
+#[tauri::command]
+async fn diminui(app: AppHandle, s: State<'_, App>, paths: Vec<String>, menor: bool) -> R<Value> {
+    let a = s.inner().clone();
+    bg(move || {
+        let v = videos_dir(&app);
+        let f = local::fontes(&a.db.lock().unwrap(), v.clone());
+        let tem: std::collections::HashSet<String> = local::clipes(&f, v).iter().filter_map(|x| x["path"].as_str().map(String::from)).collect();
+        let aberto = player::tocando(&app);
+        let l: Vec<String> = paths.into_iter().filter(|p| tem.contains(p) && aberto.as_ref() != Some(p)).collect();
+        let (n, livre, igual) = corte::diminui(&app, &a, l, menor)?;
+        if !app.get_webview_window("main").is_some_and(|w| w.is_focused().unwrap_or(false)) {
+            sys::toast("Clipes menores", &format!("{n} {} e {:.1} GB a menos.", if n == 1 { "clipe refeito" } else { "clipes refeitos" }, livre as f64 / 1e9).replace('.', ",").replace("menos,", "menos."));
+        }
+        Ok(json!({"n": n, "livre": livre, "igual": igual}))
+    })
+    .await
 }
 
 /* ---------- a pasta dos baixados ---------- */
@@ -1066,11 +1124,11 @@ fn metas(s: State<App>) -> R<Vec<Value>> {
 }
 
 #[tauri::command]
-fn add_meta(s: State<App>, tipo: String, valor: f64, periodo: String) -> R<()> {
-    if !(1.0..=100_000.0).contains(&valor) {
+fn add_meta(s: State<App>, tipo: String, valor: f64, periodo: String, item: Option<i64>) -> R<()> {
+    if !(0.5..=100_000.0).contains(&valor) {
         return Err("Coloque um número maior que zero.".into());
     }
-    s.db.lock().unwrap().execute("INSERT INTO metas(tipo,valor,periodo) VALUES(?1,?2,?3)", params![tipo, valor, periodo]).map(|_| ()).map_err(e)
+    s.db.lock().unwrap().execute("INSERT INTO metas(tipo,valor,periodo,item) VALUES(?1,?2,?3,?4)", params![tipo, valor, periodo, item]).map(|_| ()).map_err(e)
 }
 
 #[tauri::command]
@@ -1291,12 +1349,71 @@ fn show(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let _ = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    if let Ok(w) = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Tsuzuku")
         .inner_size(1180.0, 780.0)
         .min_inner_size(760.0, 540.0)
         .center()
-        .build();
+        .visible(false)
+        .build()
+    {
+        janela_lembra(&w, "janela");
+        let _ = (w.show(), w.set_focus());
+    }
+}
+
+/// Poe a janela como a pessoa deixou e anota o que ela mudar.
+pub fn janela_lembra(w: &tauri::WebviewWindow, k: &'static str) {
+    let a = w.state::<App>().inner().clone();
+    if let Some(v) = db::setting(&a.db.lock().unwrap(), k).and_then(|x| serde_json::from_str::<Value>(&x).ok()) {
+        let g = |k: &str| v[k].as_i64().unwrap_or(0) as i32;
+        // o monitor pode ter sido desligado: a barra do titulo precisa aparecer em algum
+        let cabe = w.available_monitors().unwrap_or_default().iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            g("x") + g("w") - 120 > p.x && g("x") + 120 < p.x + s.width as i32 && g("y") >= p.y - 10 && g("y") + 40 < p.y + s.height as i32
+        });
+        if cabe && g("w") > 300 && g("h") > 200 {
+            let _ = w.set_size(tauri::PhysicalSize::new(g("w") as u32, g("h") as u32));
+            let _ = w.set_position(tauri::PhysicalPosition::new(g("x"), g("y")));
+        }
+        if v["max"] == true {
+            let _ = w.maximize();
+        }
+    }
+    let j = w.clone();
+    let ult = Mutex::new(json!({}));
+    w.on_window_event(move |ev| {
+        use tauri::WindowEvent::*;
+        match ev {
+            Resized(_) | Moved(_) => {
+                if j.is_minimized().unwrap_or(true) || j.is_fullscreen().unwrap_or(false) || j.is_always_on_top().unwrap_or(false) {
+                    return;
+                }
+                let mut u = ult.lock().unwrap();
+                let max = j.is_maximized().unwrap_or(false);
+                u["max"] = json!(max);
+                // maximizada, continua valendo o tamanho de antes para quando voltar
+                if let (false, Ok(p), Ok(s)) = (max, j.outer_position(), j.inner_size()) {
+                    for (k, v) in [("x", p.x), ("y", p.y), ("w", s.width as i32), ("h", s.height as i32)] {
+                        u[k] = json!(v);
+                    }
+                }
+            }
+            CloseRequested { .. } | Destroyed | Focused(false) => {
+                let u = ult.lock().unwrap().clone();
+                if u.get("max").is_none() {
+                    return;
+                }
+                let c = a.db.lock().unwrap();
+                let mut v: Value = db::setting(&c, k).and_then(|x| serde_json::from_str(&x).ok()).unwrap_or(json!({}));
+                for (k, x) in u.as_object().into_iter().flatten() {
+                    v[k] = x.clone();
+                }
+                let _ = db::set_setting(&c, k, &v.to_string());
+            }
+            _ => {}
+        }
+    });
 }
 
 /// Para onde ir quando a janela abrir por um aviso. A pagina pergunta e a resposta vale uma vez.
@@ -1416,6 +1533,7 @@ fn watch(app: AppHandle, a: App) {
             local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
             if g != game {
                 if let Some(id) = game {
+                    JUNTO.lock().unwrap().insert(id, Instant::now());
                     let (h, a, ini) = (app.clone(), a.clone(), game_ini);
                     std::thread::spawn(move || resumo(h, a, id, ini, now));
                 }
@@ -1427,6 +1545,10 @@ fn watch(app: AppHandle, a: App) {
                     let _ = a.db.lock().unwrap().execute("UPDATE items SET icon=?2 WHERE id=?1", params![id, ic]);
                 }
                 let _ = app.emit("changed", ());
+                if let Some(id) = g {
+                    let a = a.clone();
+                    std::thread::spawn(move || { sys::init(); junto_por_fora(&a, id) });
+                }
             }
         }
 
@@ -1566,7 +1688,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
-            programas, icone, junto, jogo_dados, continuacoes, continua_nao, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
+            escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
@@ -1660,8 +1782,8 @@ fn main() {
                         let ps: Vec<_> = l.lines().map(|x| corte::Parte { path: x.trim().into(), de: 0.5, ate: 4.0 }).collect();
                         let fx = json!({"pe": "corta", "x": 0.5, "texto": "TESTE: ação", "lugar": "cima", "quando": "todo", "lenta": [1.0, 2.0, 0.5]});
                         let t = Instant::now();
-                        let r = corte::faz(&h, &a, ps.clone(), 20, false, Default::default(), "Teste de ação".into(), "Jogo".into());
-                        let f = corte::faz(&h, &a, ps[..1].to_vec(), 20, false, serde_json::from_value(fx).unwrap(), "Em pé".into(), "Jogo".into());
+                        let r = corte::faz(&h, &a, ps.clone(), 20, false, Default::default(), None, "Teste de ação".into(), "Jogo".into());
+                        let f = corte::faz(&h, &a, ps[..1].to_vec(), 20, false, serde_json::from_value(fx).unwrap(), None, "Em pé".into(), "Jogo".into());
                         let _ = std::fs::write(a.dir.join("corte.json"), json!({"r": r.as_ref().ok(), "erro": r.as_ref().err(), "fx": f.as_ref().ok(), "erro_fx": f.as_ref().err(), "seg": t.elapsed().as_secs_f64()}).to_string());
                         break;
                     }

@@ -46,6 +46,71 @@ pub struct Fx {
     pub lenta: Option<(f64, f64, f64)>,
 }
 
+/// Montagem de varios clipes: formato, passagem entre eles e musica de fundo.
+#[derive(serde::Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Mont {
+    /// "", "corta" ou "inteiro", como em `Fx`
+    pub pe: String,
+    /// "" = direto, "escuro" ou "claro"
+    pub passa: String,
+    pub musica: Option<String>,
+    /// de onde a musica comeca, em segundos
+    pub desde: f64,
+    /// volume da musica e do jogo, de 0 a 1
+    pub vol: f64,
+    pub jogo: f64,
+}
+
+/// Imagem da montagem: todos os clipes no mesmo tamanho, o formato pedido e a passagem em cada emenda.
+fn filme(m: &Mont, base: (u32, u32), saida: (u32, u32), q: f64, emendas: &[f64]) -> String {
+    let ((bw, bh), (w, h)) = (base, saida);
+    let mut g = format!("scale={bw}:{bh}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={bw}:{bh}:(ow-iw)/2:(oh-ih)/2:eval=frame,setsar=1");
+    match m.pe.as_str() {
+        "corta" => g += &format!(",crop=w='min(iw,ih*9/16)':h=ih,scale={w}:{h}"),
+        "inteiro" => g += &format!(",split[g][f];[g]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},scale={}:{},boxblur=8:2,scale={w}:{h}[g1];[f]scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2[f1];[g1][f1]overlay=(W-w)/2:(H-h)/2", w / 8 * 2, h / 8 * 2),
+        _ => {}
+    }
+    g += &format!(",setsar=1,fps={q:.3}");
+    let cor = match m.passa.as_str() { "escuro" => "black", "claro" => "white", _ => "" };
+    if !cor.is_empty() {
+        for t in emendas {
+            let (a, b) = ((t - 0.25).max(0.0), t + 0.25);
+            g += &format!(",fade=t=out:st={a:.3}:d=0.25:c={cor}:enable='between(t,{a:.3},{t:.3})',fade=t=in:st={t:.3}:d=0.25:c={cor}:enable='between(t,{t:.3},{b:.3})'");
+        }
+    }
+    g + ",format=yuv420p"
+}
+
+/// Ajuda da placa NVIDIA. Se ela falhar uma vez, o app nao insiste ate ser reaberto.
+static SEM_PLACA: AtomicBool = AtomicBool::new(false);
+fn placa() -> bool {
+    static TEM: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TEM.get_or_init(|| std::env::var("SystemRoot").is_ok_and(|r| Path::new(&r).join("System32").join("nvEncodeAPI64.dll").exists())) && !SEM_PLACA.load(Ordering::SeqCst)
+}
+
+fn codec(v: u64, nv: bool) -> [String; 2] {
+    match (nv, v) {
+        (true, 0) => ["--ovc=h264_nvenc".into(), "--ovcopts=preset=p5,tune=hq,rc=vbr,cq=20,b=0,spatial-aq=1".into()],
+        (true, v) => ["--ovc=h264_nvenc".into(), format!("--ovcopts=preset=p6,tune=hq,rc=vbr,b={v}k,maxrate={}k,bufsize={}k,spatial-aq=1", v * 3 / 2, v * 2)],
+        (false, 0) => ["--ovc=libx264".into(), "--ovcopts=crf=19,preset=veryfast".into()],
+        (false, v) => ["--ovc=libx264".into(), format!("--ovcopts=b={v}k,maxrate={}k,bufsize={}k,preset=medium", v * 3 / 2, v * 2)],
+    }
+}
+
+/// Como gravar.
+#[derive(Default)]
+struct Modo<'a> {
+    /// em MB, 0 = sem limite
+    limite: u64,
+    mudo: bool,
+    fx: Option<&'a Fx>,
+    mont: Option<&'a Mont>,
+    /// altura maxima e taxa fixa em kbps, para diminuir clipes antigos
+    taxa: Option<(u32, u64)>,
+    placa: bool,
+}
+
 impl Fx {
     fn tem(&self) -> bool {
         !self.pe.is_empty() || !self.texto.trim().is_empty() || self.lenta.is_some()
@@ -177,8 +242,13 @@ fn roda(mut c: Command, para: Option<&AtomicBool>, mut diz: impl FnMut(&str) -> 
 
 /// Duracao, tamanho da imagem, quadros por segundo e quantas faixas de som o arquivo tem.
 pub fn sonda(mpv: &Path, path: &str) -> Option<Info> {
+    sonda_tudo(mpv, path, true).filter(|i| i.w > 0 && i.h > 0)
+}
+
+/// Vale tambem para musica, que nao tem imagem (e por isso nao pode parar no primeiro quadro).
+fn sonda_tudo(mpv: &Path, path: &str, imagem: bool) -> Option<Info> {
     let mut c = Command::new(mpv);
-    c.args(FIXO).args(["--vo=null", "--ao=null", "--frames=1", "--term-status-msg=<I|${=duration}|${=width}|${=height}|${=container-fps}|${=track-list}|I>"]).arg("--").arg(path);
+    c.args(FIXO).args(["--vo=null", "--ao=null", if imagem { "--frames=1" } else { "--length=0.5" }, "--term-status-msg=<I|${=duration}|${=width}|${=height}|${=container-fps}|${=track-list}|I>"]).arg("--").arg(path);
     let mut t = String::new();
     roda(c, None, |x| { t.push_str(x); le_info(&t).is_some() }).ok()?;
     le_info(&t)
@@ -189,7 +259,7 @@ fn le_info(t: &str) -> Option<Info> {
     let p: Vec<&str> = t.splitn(5, '|').collect();
     let n = |i: usize| p.get(i).and_then(|x| x.trim().parse::<f64>().ok()).unwrap_or(0.0);
     let i = Info { dur: n(0), w: n(1) as u32, h: n(2) as u32, fps: n(3), sons: p.get(4).map(|x| x.matches("\"type\":\"audio\"").count()).unwrap_or(0) };
-    (i.dur > 0.0 && i.w > 0 && i.h > 0).then_some(i)
+    (i.dur > 0.0).then_some(i)
 }
 
 /// Lado menor da imagem, quadros por segundo e taxa do video (kbps) para caber no limite. Sem limite, taxa 0.
@@ -234,12 +304,16 @@ fn edl(l: &[(String, f64, f64)]) -> String {
     format!("edl://!no_chapters;{}", p.join(";"))
 }
 
-/// Corta um pedaco ou junta varios num arquivo temporario. `limite` em MB (0 = sem limite). Devolve o arquivo e o tamanho.
-fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: &Fx, para: &AtomicBool, diz: &dyn Fn(i32, bool)) -> R<(PathBuf, u64)> {
+/// Corta um pedaco ou junta varios num arquivo temporario. Devolve o arquivo e o tamanho.
+fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, diz: &dyn Fn(i32, bool)) -> R<(PathBuf, u64)> {
     if partes.is_empty() || partes.len() > 60 {
         return Err("Escolha de 1 a 60 clipes.".into());
     }
+    let (vazio, limite) = (Fx::default(), m.limite);
+    let fx = m.fx.unwrap_or(&vazio);
+    let mont = m.mont.filter(|_| partes.len() > 1);
     let mut l = vec![];
+    let mut formas: Vec<(u32, f64)> = vec![]; // largura por altura (x1000) e duracao
     let (mut w, mut h, mut fps, mut sons) = (0, 0, 0.0f64, 0);
     for p in partes {
         let v = Path::new(&p.path);
@@ -255,9 +329,21 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
         if i.w.min(i.h) > w.min(h) {
             (w, h) = (i.w, i.h);
         }
+        formas.push((i.w * 1000 / i.h.max(1), ate - de));
         fps = fps.max(i.fps);
         sons = sons.max(i.sons);
         l.push((p.path.clone(), de, ate - de));
+    }
+    if l.len() > 1 && h > 0 {
+        // formatos diferentes: vale o que ocupa mais tempo, para ter menos barra preta
+        let mut f: Vec<(u32, f64)> = vec![];
+        for (r, d) in &formas {
+            match f.iter_mut().find(|x| x.0.abs_diff(*r) < 30) { Some(x) => x.1 += d, None => f.push((*r, *d)) }
+        }
+        if let Some((r, _)) = f.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)) {
+            let m = w.min(h) as f64;
+            (w, h) = if r >= 1000 { ((m * r as f64 / 1000.0).round() as u32, m as u32) } else { (m as u32, (m * 1000.0 / r as f64).round() as u32) };
+        }
     }
     let mut total: f64 = l.iter().map(|x| x.2).sum();
     let efeito = l.len() == 1 && fx.tem();
@@ -266,23 +352,44 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
     if let Some((a, b, v)) = lento {
         total += (b - a) * (1.0 / v - 1.0);
     }
-    if efeito && !fx.pe.is_empty() {
+    let base = (w / 2 * 2, h / 2 * 2);
+    if efeito && !fx.pe.is_empty() || mont.is_some_and(|x| !x.pe.is_empty()) {
         // em pe sai sempre no tamanho que TikTok, Shorts e Reels pedem
         (w, h) = (1080, 1920);
     }
-    let som = sons > 0 && !mudo;
+    let musica = match mont.and_then(|x| x.musica.as_ref().map(|p| (x, p))) {
+        Some((x, p)) => {
+            let d = sonda_tudo(mpv, p, false).map(|i| i.dur).ok_or("Não consegui abrir essa música.")?;
+            let de = if x.desde + 1.0 < d { x.desde.max(0.0) } else { 0.0 };
+            // curta demais: repete ate o fim do video
+            let (mut f, mut falta) = (vec![], total);
+            while falta > 0.01 && f.len() < 400 {
+                let n = (d - de).min(falta);
+                f.push((p.clone(), de, n));
+                falta -= n;
+            }
+            Some((x, edl(&f)))
+        }
+        None => None,
+    };
+    let som = (sons > 0 || musica.is_some()) && !m.mudo;
+    let mut nv = m.placa && placa();
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let t = tmp.join("fazendo.mp4");
     let mut alvo = limite;
-    for tentativa in 0..4 {
-        let (ah, q, v) = plano(total, alvo, som, w.min(h), fps)?;
+    let mut tentativa = 0;
+    while tentativa < 4 {
+        let (ah, q, v) = match m.taxa {
+            Some((a, v)) => (w.min(h).min(a), if fps > 60.5 { 60.0 } else if fps < 10.0 { 60.0 } else { fps }, v),
+            None => plano(total, alvo, som, w.min(h), fps)?,
+        };
         let par = |x: f64| (x / 2.0).round() as u32 * 2;
         let k = ah as f64 / w.min(h) as f64;
         let (aw, ah) = (par(w as f64 * k), par(h as f64 * k));
         let mut c = Command::new(mpv);
-        c.current_dir(tmp).args(FIXO).args(["--term-status-msg=<P|${=time-pos}|P>", "--of=mp4", "--ofopts=movflags=+faststart", "--ovc=libx264", "--audio-samplerate=48000", "--audio-channels=stereo"]);
+        c.current_dir(tmp).args(FIXO).args(["--term-status-msg=<P|${=time-pos}|P>", "--of=mp4", "--ofopts=movflags=+faststart", "--audio-samplerate=48000", "--audio-channels=stereo"]);
         c.arg(format!("--o={}", t.display()));
-        c.arg(if v == 0 { "--ovcopts=crf=19,preset=veryfast".to_string() } else { format!("--ovcopts=b={v}k,maxrate={}k,bufsize={}k,preset=medium", v * 3 / 2, v * 2) });
+        c.args(codec(v, nv));
         let ini;
         if efeito {
             ini = 0.0;
@@ -303,8 +410,21 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
         } else {
             ini = 0.0;
             // todos no mesmo tamanho, com barra preta no que tiver outro formato; onde nao tem som, silencio
-            c.arg(format!("--vf=lavfi=[scale={aw}:{ah}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={aw}:{ah}:(ow-iw)/2:(oh-ih)/2:eval=frame,setsar=1,fps={q:.3},format=yuv420p]"));
-            if som {
+            let simples = Mont { jogo: 1.0, ..Default::default() };
+            let x = mont.unwrap_or(&simples);
+            let mut em = vec![];
+            l.iter().take(l.len() - 1).fold(0.0, |t, p| { em.push(t + p.2); t + p.2 });
+            let g = filme(x, if x.pe.is_empty() { (aw, ah) } else { base }, (aw, ah), q, &em);
+            c.arg(format!("--vf=lavfi=%{}%{g}", g.len()));
+            if let (Some((x, ed)), true) = (&musica, som) {
+                c.arg(format!("--audio-files-append={ed}"));
+                // quantas faixas os clipes tem juntos: a da musica vem depois delas
+                let n = if sons > 0 { sonda(mpv, &edl(&l)).map(|i| i.sons).unwrap_or(1) } else { 0 };
+                let mu = format!("[aid{}]volume={:.2},afade=t=out:st={:.2}:d=2", n + 1, x.vol.clamp(0.0, 1.5), (total - 2.0).max(0.0));
+                c.arg(if n == 0 { format!("--lavfi-complex={mu}[ao]") } else {
+                    format!("--lavfi-complex=[aid1]aresample=async=1:first_pts=0,volume={:.2}[j];{mu}[m];[j][m]amix=inputs=2:duration=longest:normalize=0[ao]", x.jogo.clamp(0.0, 1.5))
+                });
+            } else if som {
                 c.arg("--af=lavfi=[aresample=async=1:first_pts=0]");
             }
         }
@@ -327,6 +447,12 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
         });
         let (ok, fim) = r.inspect_err(|_| { let _ = std::fs::remove_file(&t); })?;
         let tam = std::fs::metadata(&t).map(|m| m.len()).unwrap_or(0);
+        if nv && (!ok || tam < 500) {
+            // a placa nao deu conta: faz de novo pelo processador
+            SEM_PLACA.store(true, Ordering::SeqCst);
+            nv = false;
+            continue;
+        }
         if !ok || tam < 500 {
             let _ = std::fs::write(tmp.join("erro.txt"), fim);
             let _ = std::fs::remove_file(&t);
@@ -335,6 +461,7 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
         if limite > 0 && tam > limite * 1_000_000 {
             // passou um pouco: aperta e repete
             alvo = ((alvo as f64) * (limite as f64 * 1e6 / tam as f64) * 0.97).floor().max(1.0) as u64;
+            tentativa += 1;
             continue;
         }
         return Ok((t, tam));
@@ -343,13 +470,92 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], limite: u64, mudo: bool, fx: 
     Err(format!("Não consegui fazer caber em {limite} MB. Escolha um trecho menor."))
 }
 
-/// Grava, guarda na pasta dos cortes e deixa copiado.
-pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, fx: Fx, nome: String, jogo: String) -> R<Value> {
+fn usa_placa(a: &App) -> bool {
+    db::setting(&a.db.lock().unwrap(), "placa").as_deref() != Some("0")
+}
+
+/// Refaz clipes antigos num arquivo menor, no mesmo lugar e com o mesmo nome. O original vai para a Lixeira.
+/// Devolve (quantos diminuiram, bytes liberados, quantos ficaram como estavam).
+pub fn diminui(app: &AppHandle, a: &App, paths: Vec<String>, menor: bool) -> R<(usize, u64, usize)> {
     let st = app.state::<Arc<Corte>>().inner().clone();
     let _um = st.um.try_lock().map_err(|_| "Já tem um vídeo sendo feito. Espere ele terminar.")?;
     st.para.store(false, Ordering::SeqCst);
     let mpv = player::baixa(app, a)?;
-    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, limite, mudo, &fx, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
+    let (alt, taxa) = if menor { (720, 2000) } else { (1080, 3600) };
+    let (mut n, mut livre, mut igual) = (0, 0u64, 0);
+    for (i, p) in paths.iter().enumerate() {
+        let aviso = |pct: i32| { let _ = app.emit("diminui", json!({"i": i, "de": paths.len(), "pct": pct, "livre": livre})); };
+        aviso(0);
+        // jogando: espera, para nao pesar no meio da partida
+        while local::JOGANDO.load(Ordering::SeqCst) && !st.para.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        if st.para.load(Ordering::SeqCst) {
+            break;
+        }
+        match um_menor(&mpv, &a.dir.join("cortes"), p, (alt, taxa), usa_placa(a), &st.para, &|x, _| aviso(x), &|v, novo| troca(a, v, novo)) {
+            Ok(Some(b)) => { n += 1; livre += b; }
+            Ok(None) => igual += 1,
+            Err(_) if st.para.load(Ordering::SeqCst) => break,
+            Err(_) => igual += 1,
+        }
+    }
+    let _ = app.emit("diminui", Value::Null);
+    let _ = app.emit("changed", ());
+    Ok((n, livre, igual))
+}
+
+/// Um clipe. So troca se o novo estiver inteiro e valer a pena. Devolve quantos bytes liberou.
+fn um_menor(mpv: &Path, tmp: &Path, p: &str, taxa: (u32, u64), placa: bool, para: &AtomicBool, diz: &dyn Fn(i32, bool), troca: &dyn Fn(&Path, &Path) -> R<()>) -> R<Option<u64>> {
+    let v = Path::new(p);
+    let antes = std::fs::metadata(v).map_err(|_| "O clipe não está mais aí.")?.len();
+    let i = sonda(mpv, p).ok_or("Não consegui ler o clipe.")?;
+    if (antes as f64) < i.dur * (taxa.1 + 130) as f64 * 125.0 * 1.35 {
+        return Ok(None); // ja e pequeno
+    }
+    let (t, tam) = grava(mpv, tmp, &[Parte { path: p.into(), de: 0.0, ate: 0.0 }], &Modo { taxa: Some(taxa), placa, ..Default::default() }, para, diz)?;
+    let bom = sonda(mpv, &t.display().to_string()).is_some_and(|n| (n.dur - i.dur).abs() < 0.7 && (i.sons == 0 || n.sons > 0));
+    if !bom || tam as f64 > antes as f64 * 0.85 {
+        let _ = std::fs::remove_file(&t);
+        return Ok(None);
+    }
+    let r = troca(v, &t);
+    let _ = std::fs::remove_file(&t);
+    r.map(|_| Some(antes - tam))
+}
+
+/// Poe o arquivo novo no lugar do antigo, que vai para a Lixeira. O nome, a estrela e a data continuam.
+fn troca(a: &App, v: &Path, novo: &Path) -> R<()> {
+    let m = std::fs::metadata(v).map_err(|e| e.to_string())?;
+    let p = v.display().to_string();
+    // copia para o mesmo disco antes de mexer no original
+    let ao_lado = v.with_extension("tsuzuku-novo");
+    std::fs::copy(novo, &ao_lado).map_err(|_| "Faltou espaço no disco.")?;
+    if let Err(e) = sys::lixeira(&[p.clone()]) {
+        let _ = std::fs::remove_file(&ao_lado);
+        return Err(e);
+    }
+    if v.exists() {
+        let _ = std::fs::remove_file(&ao_lado);
+        return Err("O clipe está aberto em outro programa.".into());
+    }
+    let v = if v.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) { v.to_path_buf() } else { v.with_extension("mp4") };
+    std::fs::rename(&ao_lado, &v).map_err(|e| e.to_string())?;
+    if let (Ok(t), Ok(f)) = (m.modified(), std::fs::File::options().write(true).open(&v)) {
+        let _ = f.set_modified(t);
+    }
+    let tam = std::fs::metadata(&v).map(|m| m.len()).unwrap_or(0);
+    let _ = a.db.lock().unwrap().execute("UPDATE OR REPLACE clips SET key=?2 WHERE key=?1", [local::clip_chave(&p, m.len()), local::clip_chave(&v.display().to_string(), tam)]);
+    Ok(())
+}
+
+/// Grava, guarda na pasta dos cortes e deixa copiado.
+pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, fx: Fx, mont: Option<Mont>, nome: String, jogo: String) -> R<Value> {
+    let st = app.state::<Arc<Corte>>().inner().clone();
+    let _um = st.um.try_lock().map_err(|_| "Já tem um vídeo sendo feito. Espere ele terminar.")?;
+    st.para.store(false, Ordering::SeqCst);
+    let mpv = player::baixa(app, a)?;
+    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, &Modo { limite, mudo, fx: Some(&fx), mont: mont.as_ref(), taxa: None, placa: usa_placa(a) }, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
     let d = pasta(app, a).join(limpo(&jogo));
     std::fs::create_dir_all(&d).map_err(|_| "Não consegui criar a pasta dos cortes. O disco está ligado?")?;
     let fica = livre(&d, &limpo(&nome));
@@ -427,7 +633,7 @@ mod tests {
         let (m, d) = (PathBuf::from(std::env::var("TG_MPV").unwrap()), PathBuf::from(std::env::var("TG_CORTE").unwrap()));
         let v = |n: &str, de: f64, ate: f64| Parte { path: d.join(n).display().to_string(), de, ate };
         let tmp = std::env::temp_dir().join("tsz corte ção");
-        let gx = |p: &[Parte], lim: u64, mudo: bool, fx: Fx| { let u = std::cell::Cell::new(0); let i = std::time::Instant::now(); let r = grava(&m, &tmp, p, lim, mudo, &fx, &AtomicBool::new(false), &|x, _| u.set(x)).unwrap(); let s = sonda(&m, &r.0.display().to_string()).unwrap(); println!("corte {:.1} MB {:.2} s {}x{} {} fps, {} som, foi ate {}%, em {:?}", r.1 as f64 / 1e6, s.dur, s.w, s.h, s.fps, s.sons, u.get(), i.elapsed()); assert!(u.get() > 50, "andamento"); (r.1, s) };
+        let gx = |p: &[Parte], lim: u64, mudo: bool, fx: Fx| { let u = std::cell::Cell::new(0); let i = std::time::Instant::now(); let r = grava(&m, &tmp, p, &Modo { limite: lim, mudo, fx: Some(&fx), placa: true, ..Default::default() }, &AtomicBool::new(false), &|x, _| u.set(x)).unwrap(); let s = sonda(&m, &r.0.display().to_string()).unwrap(); println!("corte {:.1} MB {:.2} s {}x{} {} fps, {} som, foi ate {}%, em {:?}", r.1 as f64 / 1e6, s.dur, s.w, s.h, s.fps, s.sons, u.get(), i.elapsed()); assert!(u.get() > 50, "andamento"); (r.1, s) };
         let g = |p: &[Parte], lim: u64, mudo: bool| gx(p, lim, mudo, Fx::default());
         let (t, s) = g(&[v("um.mp4", 10.0, 0.0)], 20, false);
         assert!(t < 20_000_000 && t > 8_000_000 && (s.dur - 50.0).abs() < 0.2 && s.h == 720 && s.sons == 1);
@@ -444,7 +650,29 @@ mod tests {
         assert!(t < 2_000_000 && (s.dur - 6.0).abs() < 0.2 && s.h > s.w && s.sons == 1, "{}x{} {}", s.w, s.h, s.dur);
         let (_, s) = gx(&[v("mudo.mp4", 0.0, 3.0)], 20, false, fx("", "só texto", None));
         assert!((s.w, s.h, s.sons) == (1280, 720, 0));
-        assert!(grava(&m, &tmp, &[v("nada.mp4", 0.0, 0.0)], 20, false, &Fx::default(), &AtomicBool::new(false), &|_, _| {}).is_err());
+        // montagem em pe, com pedacos, passagem e musica
+        let mt = |pe: &str, mu: bool| Mont { pe: pe.into(), passa: "escuro".into(), musica: mu.then(|| d.join("musica.mp3").display().to_string()), desde: 1.0, vol: 0.4, jogo: 0.9 };
+        let gm = |p: &[Parte], x: &Mont| { let i = std::time::Instant::now(); let r = grava(&m, &tmp, p, &Modo { limite: 20, mont: Some(x), placa: true, ..Default::default() }, &AtomicBool::new(false), &|_, _| {}).unwrap(); let s = sonda(&m, &r.0.display().to_string()).unwrap(); println!("montagem {:.1} MB {:.2} s {}x{} {} som em {:?}", r.1 as f64 / 1e6, s.dur, s.w, s.h, s.sons, i.elapsed()); s };
+        let s = gm(&[v("mudo.mp4", 0.0, 3.0), v("um.mp4", 5.0, 9.0), v("largo.mp4", 0.0, 3.0)], &mt("inteiro", true));
+        assert!((s.dur - 10.0).abs() < 0.3 && s.h > s.w && s.sons == 1);
+        let s = gm(&[v("mudo.mp4", 0.0, 2.0), v("mudo.mp4", 3.0, 5.0)], &mt("", true));
+        assert!((s.dur - 4.0).abs() < 0.3 && s.w > s.h && s.sons == 1, "so a musica");
+        let s = gm(&[v("dois.mp4", 0.0, 2.0), v("um.mp4", 3.0, 5.0)], &mt("corta", false));
+        assert!((s.dur - 4.0).abs() < 0.3 && s.h > s.w);
+        // diminuir: o novo tem o mesmo tempo e e bem menor
+        let u = v("um.mp4", 0.0, 0.0).path;
+        let trocou = std::cell::Cell::new(0);
+        let i = std::time::Instant::now();
+        let b = um_menor(&m, &tmp, &u, (720, 2000), true, &AtomicBool::new(false), &|_, _| {}, &|_, n| { trocou.set(std::fs::metadata(n).unwrap().len()); Ok(()) }).unwrap();
+        println!("diminuiu de {:.1} para {:.1} MB em {:?}", std::fs::metadata(&u).unwrap().len() as f64 / 1e6, trocou.get() as f64 / 1e6, i.elapsed());
+        assert!(b.unwrap() > 40_000_000 && trocou.get() < 25_000_000);
+        assert_eq!(um_menor(&m, &tmp, &v("mudo.mp4", 0.0, 0.0).path, (720, 2000), true, &AtomicBool::new(false), &|_, _| {}, &|_, _| panic!()).unwrap(), None, "ja era pequeno");
+        // o som em numeros
+        let i = std::time::Instant::now();
+        let p = crate::som::pcm(&m, &tmp, &u, None).unwrap();
+        println!("som de {:.1} s lido em {:?}", p.len() as f64 / 8000.0, i.elapsed());
+        assert!((p.len() as f64 / 8000.0 - 60.0).abs() < 2.0);
+        assert!(grava(&m, &tmp, &[v("nada.mp4", 0.0, 0.0)], &Modo { limite: 20, ..Default::default() }, &AtomicBool::new(false), &|_, _| {}).is_err());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

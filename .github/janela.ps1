@@ -15,6 +15,9 @@ function Banco($sql) { python -c "import sqlite3,sys,json;c=sqlite3.connect(r'$e
 $env:TG_TESTE_SEG = '3'
 $p = Start-Process ./Tsuzuku.exe -PassThru
 Espera 'a janela abre e carrega' { Pronta } 120
+# a janela lembra o lugar e o tamanho
+Add-Type 'using System;using System.Runtime.InteropServices;public static class J{[StructLayout(LayoutKind.Sequential)]public struct R{public int L,T,Ri,B;}[DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int t,uint f);[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);}'
+$p.Refresh(); [J]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, 40, 30, 900, 650, 0) | Out-Null; Start-Sleep 2; $r1 = New-Object J+R; [J]::GetWindowRect($p.MainWindowHandle, [ref]$r1) | Out-Null
 $p.CloseMainWindow() | Out-Null; Start-Sleep 4
 if ($p.HasExited) { throw 'Devia continuar na bandeja' }
 Write-Host 'ok: fechar a janela deixa na bandeja'
@@ -27,6 +30,8 @@ Start-Sleep 75
 Remove-Item $aviso
 Start-Process ./Tsuzuku.exe -Wait   # abrir de novo pelo atalho
 Espera 'a janela volta' { Pronta }
+Start-Sleep 1; $p.Refresh(); $r2 = New-Object J+R; [J]::GetWindowRect($p.MainWindowHandle, [ref]$r2) | Out-Null; Write-Host "janela antes $($r1.L),$($r1.T),$($r1.Ri),$($r1.B) depois $($r2.L),$($r2.T),$($r2.Ri),$($r2.B)"
+if ([Math]::Abs($r1.L - $r2.L) + [Math]::Abs($r1.T - $r2.T) + [Math]::Abs($r1.Ri - $r2.Ri) + [Math]::Abs($r1.B - $r2.B) -gt 12) { throw 'A janela nao lembrou o lugar' }; Write-Host 'ok: a janela lembra o lugar e o tamanho'
 Write-Host "tocando agora: $($r.tocando | ConvertTo-Json -Compress -Depth 3 | ForEach-Object { $_.Substring(0, [Math]::Min(300, $_.Length)) })"
 Write-Host "ouvidas: $(Banco 'SELECT t.title,t.artist,l.seconds,t.cover FROM listens l JOIN tracks t ON t.id=l.track')"
 $s = Banco 'SELECT seconds FROM sessions' ; Write-Host "tempo de jogo: $s"
