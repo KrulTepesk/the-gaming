@@ -249,6 +249,44 @@ mod imp {
         v
     }
 
+    /// Titulos das janelas abertas (o do navegador mostra a aba da frente).
+    pub fn windows_titles() -> Vec<String> {
+        use windows::Win32::Foundation::{HWND, LPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextW, IsWindowVisible};
+        unsafe extern "system" fn cb(h: HWND, l: LPARAM) -> windows::core::BOOL {
+            let v = &mut *(l.0 as *mut Vec<String>);
+            if IsWindowVisible(h).as_bool() {
+                let mut b = [0u16; 512];
+                let n = GetWindowTextW(h, &mut b);
+                if n > 3 {
+                    v.push(String::from_utf16_lossy(&b[..n as usize]));
+                }
+            }
+            true.into()
+        }
+        let mut v: Vec<String> = vec![];
+        unsafe { let _ = EnumWindows(Some(cb), LPARAM(&mut v as *mut _ as isize)); }
+        v
+    }
+
+    /// Guarda um segredo de um jeito que so este usuario do Windows consegue abrir.
+    pub fn protect(d: &[u8], abrir: bool) -> Option<Vec<u8>> {
+        use windows::Win32::Foundation::{LocalFree, HLOCAL};
+        use windows::Win32::Security::Cryptography::*;
+        let i = CRYPT_INTEGER_BLOB { cbData: d.len() as u32, pbData: d.as_ptr() as *mut u8 };
+        let mut o = CRYPT_INTEGER_BLOB::default();
+        unsafe {
+            if abrir {
+                CryptUnprotectData(&i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut o).ok()?;
+            } else {
+                CryptProtectData(&i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut o).ok()?;
+            }
+            let v = std::slice::from_raw_parts(o.pbData, o.cbData as usize).to_vec();
+            let _ = LocalFree(Some(HLOCAL(o.pbData as _)));
+            Some(v)
+        }
+    }
+
     pub fn steam_dir() -> Option<std::path::PathBuf> {
         reg_get(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath").map(Into::into)
     }
@@ -269,7 +307,7 @@ mod imp {
         if let Ok(exe) = std::env::current_exe() {
             reg_set(w!("Software\\Classes\\the-gaming"), w!(""), "URL:The Gaming");
             reg_set(w!("Software\\Classes\\the-gaming"), w!("URL Protocol"), "");
-            reg_set(w!("Software\\Classes\\the-gaming\\shell\\open\\command"), w!(""), &format!("\"{}\" --aviso", exe.display()));
+            reg_set(w!("Software\\Classes\\the-gaming\\shell\\open\\command"), w!(""), &format!("\"{}\" --aviso \"%1\"", exe.display()));
         }
         // depois de se atualizar, a lista de Aplicativos do Windows mostra a versao certa
         let un = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\TheGaming");
@@ -284,11 +322,19 @@ mod imp {
     }
 
     pub fn toast(title: &str, body: &str) {
-        let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        toast_with(title, body, "")
+    }
+
+    /// `acao` = "marcar/CODIGO" poe o botao Marcar no aviso.
+    pub fn toast_with(title: &str, body: &str, acao: &str) {
+        let x = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+        let bt = if acao.is_empty() { String::new() } else {
+            format!("<actions><action content=\"Marcar\" activationType=\"protocol\" arguments=\"the-gaming:{0}\"/><action content=\"Não\" activationType=\"system\" arguments=\"dismiss\"/></actions>", x(acao))
+        };
         let f = || -> windows::core::Result<()> {
             let d = XmlDocument::new()?;
             d.LoadXml(&HSTRING::from(format!(
-                "<toast activationType=\"protocol\" launch=\"the-gaming:abrir\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+                "<toast activationType=\"protocol\" launch=\"the-gaming:abrir\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>{bt}</toast>",
                 x(title), x(body)
             )))?;
             ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))?.Show(&ToastNotification::CreateToastNotification(&d)?)
@@ -329,17 +375,19 @@ mod imp {
     }
     pub fn steam_dir() -> Option<std::path::PathBuf> { std::env::var("TG_STEAM_DIR").ok().map(Into::into) }
     pub fn steam_running() -> Option<String> { None }
+    pub fn windows_titles() -> Vec<String> { std::env::var("TG_JANELAS").ok().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().map(String::from).collect()).unwrap_or_default() }
+    pub fn protect(d: &[u8], _: bool) -> Option<Vec<u8>> { Some(d.to_vec()) }
     pub fn wait_pid(pid: u32) { for _ in 0..100 { if !std::path::Path::new(&format!("/proc/{pid}/exe")).exists() { break } std::thread::sleep(std::time::Duration::from_millis(100)) } }
     pub fn open(u: &str) -> bool { println!("abrir {u}"); true }
     pub fn register(_: &str) {}
     pub fn toast(t: &str, b: &str) { println!("aviso: {t} | {b}") }
+    pub fn toast_with(t: &str, b: &str, a: &str) { println!("aviso: {t} | {b} | {a}") }
     pub fn autostart_get() -> bool { false }
     pub fn autostart_set(_: bool) -> bool { true }
 }
 pub use imp::*;
 
-#[cfg_attr(not(windows), allow(dead_code))]
-fn b64(d: &[u8]) -> String {
+pub fn b64(d: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut o = String::with_capacity(d.len() * 4 / 3 + 4);
     for c in d.chunks(3) {
@@ -355,4 +403,14 @@ fn b64(d: &[u8]) -> String {
 #[test]
 fn base64_ok() {
     assert_eq!((b64(b"M"), b64(b"Ma"), b64(b"Man")), ("TQ==".into(), "TWE=".into(), "TWFu".into()));
+}
+
+#[cfg(test)]
+#[test]
+fn segredo_volta() {
+    let g = protect(b"um segredo", false).unwrap();
+    assert_eq!(protect(&g, true).as_deref(), Some(&b"um segredo"[..]));
+    if cfg!(windows) {
+        assert!(!String::from_utf8_lossy(&g).contains("segredo"));
+    }
 }

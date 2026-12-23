@@ -1,6 +1,6 @@
 [package]
 name = "thegaming"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "The Gaming - sua central de animes, mangas, series, jogos e musica"
 
@@ -16,6 +16,11 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = { version = "2", default-features = false, features = ["json", "native-tls", "gzip"] }
 native-tls = "0.2"
 sha2 = "0.10"
+regex-lite = "0.1"
+getrandom = "0.3"
+tiny_http = { version = "0.12", default-features = false }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+tauri-plugin-global-shortcut = "2"
 
 [target.'cfg(windows)'.dependencies]
 png = "0.17"
@@ -24,7 +29,7 @@ windows = { version = "0.61", features = [
   "UI_Notifications", "Data_Xml_Dom",
   "Win32_System_Diagnostics_ToolHelp", "Win32_Foundation", "Win32_UI_Shell",
   "Win32_System_Registry", "Win32_UI_WindowsAndMessaging", "Win32_System_Com",
-  "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_UI_Shell_Common",
+  "Win32_System_Threading", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_Memory", "Win32_UI_Shell_Common",
 ] }
 
 [profile.release]

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#191b22"><meta name="mobile-web-app-capable" content="yes"><title>The Gaming</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box;margin:0}body{background:#191b22;color:#f3efe4;font:16px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 40px}
+header{position:sticky;top:0;background:#191b22;padding:14px 16px 10px;z-index:2}h1{font-size:22px;margin-bottom:12px}
+input{width:100%;background:#22252e;border:1px solid #343945;border-radius:8px;color:inherit;font:inherit;padding:11px 14px}
+.c{display:flex;gap:8px;overflow-x:auto;padding:12px 0 2px;scrollbar-width:none}.c button{flex:none;background:#22252e;color:#a3a7b3;border:0;border-radius:6px;padding:10px 15px;font:600 15px system-ui}.c [aria-pressed=true]{background:#f3efe4;color:#191b22}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:22px 18px;padding:12px 20px}
+.k-anime{--k:#ff6f5e}.k-filme{--k:#ff9d5c}.k-serie{--k:#7ea6ff}.k-manga{--k:#f3efe4}.k-manhua{--k:#f2bf42}.k-manhwa{--k:#5cc9b5}.k-jogo{--k:#b9a2ff}
+.b{position:relative}.p{aspect-ratio:2/3;background:#2a2e39;border-radius:4px;overflow:hidden;display:block;color:var(--k);font-weight:800;font-size:18px;padding:12px;line-height:1.15;position:relative;text-decoration:none}.p img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.o{position:absolute;left:-6px;right:-6px;bottom:14px;height:52px;background:var(--k);color:#191b22;border-radius:3px;display:flex}.o div{flex:1;min-width:0;padding:7px 0 0 11px;line-height:1.2}.o b,.o small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.o b{font-size:15px}.o small{font-size:12px;font-weight:500}
+.o button{width:52px;border:0;border-left:1px dashed #191b2266;background:none;font:700 28px system-ui;color:inherit}.o button:active{background:#191b22;color:var(--k)}
+.t{margin-top:8px;font-size:14px;font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#m{grid-column:1/-1;color:#a3a7b3;padding:30px 0;text-align:center}
+#a{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:#f3efe4;color:#191b22;border-radius:8px;padding:13px 16px;font-weight:600;display:none;justify-content:space-between;gap:14px}#a button{background:none;border:0;font:700 16px system-ui;text-decoration:underline;color:inherit}
+</style></head><body>
+<header><h1>The Gaming</h1><input id="q" type="search" placeholder="Procurar" aria-label="Procurar"><div class="c" id="c"></div></header><main id="l"><p id="m">Carregando…</p></main><div id="a" role="status"><span></span><button>Desfazer</button></div>
+<script>
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),n=x=>Number(x||0).toLocaleString('pt-BR',{maximumFractionDigits:1}),LER=['manga','manhua','manhwa'];
+let cod='';try{cod=location.hash.slice(1)||localStorage.getItem('c')||'';if(cod)localStorage.setItem('c',cod)}catch{cod=location.hash.slice(1)}
+let L=[],f='andamento';const F={andamento:'Em andamento',ver:'Ver',ler:'Ler',jogo:'Jogos',quero:'Na fila',tudo:'Tudo'},capas={};
+async function api(p,b){const r=await fetch('/api/'+p,{method:b?'POST':'GET',headers:{'X-Codigo':cod},body:b?JSON.stringify(b):undefined}),j=await r.json();if(!r.ok)throw j.erro||'Algo deu errado.';return j}
+const onde=i=>i.kind==='jogo'?(i.played>=3600?n(Math.floor(i.played/3600))+' h':'Menos de 1 h'):i.kind==='filme'?(i.progress>=1?'Visto':'Não visto'):i.kind==='serie'?`T${i.season} · Ep. ${n(i.progress)}`:`${LER.includes(i.kind)?'Cap.':'Ep.'} ${n(i.progress)}${i.total?' de '+n(i.total):''}`;
+function novos(i){if(['serie','filme'].includes(i.kind)||i.latest==null||i.status!=='andamento')return{andamento:'Em andamento',quero:'Na fila',pausado:'Pausado',completo:'Completo',largado:'Larguei'}[i.status];const x=Math.floor(i.latest)-Math.floor(i.progress);return x>0?`${x} ${x===1?'novo':'novos'}`:'Em dia'}
+function pinta(){
+  $('#c').innerHTML=Object.entries(F).map(([k,t])=>`<button data-f="${k}" aria-pressed="${k===f}">${t}</button>`).join('');
+  const q=$('#q').value.toLowerCase().trim(),v=L.filter(i=>(q||f==='tudo'||(f==='ver'?['anime','serie','filme'].includes(i.kind):f==='ler'?LER.includes(i.kind):f==='jogo'?i.kind==='jogo':i.status===f))&&(!q||i.title.toLowerCase().includes(q))).slice(0,150);
+  $('#l').innerHTML=v.map(i=>`<article class="k-${i.kind}"><div class="b"><a class="p" ${/^https?:/i.test(i.link||'')?`href="${esc(i.link)}" target="_blank" rel="noopener"`:''}>${esc(i.title)}${i.cover?`<img data-c="${i.id}" ${i.cover==='*'?(capas[i.id]?`src="${capas[i.id]}"`:''):`src="${esc(i.cover)}"`} alt="" loading="lazy" onerror="this.remove()">`:''}</a><div class="o"><div><b>${esc(onde(i))}</b><small>${esc(novos(i))}</small></div>${i.kind==='jogo'?'':`<button data-m="${i.id}" aria-label="Mais um em ${esc(i.title)}">+</button>`}</div></div><div class="t">${esc(i.title)}</div></article>`).join('')||'<p id="m">Nada aqui.</p>';
+  v.filter(i=>i.cover==='*'&&!capas[i.id]).forEach(async i=>{try{const d=(await api('capa/'+i.id)).d;if(!d.startsWith('data:image/'))return;capas[i.id]=d;const e=$(`[data-c="${i.id}"]`);if(e)e.src=d}catch{}});
+}
+let to;function aviso(t,fn){const a=$('#a');a.style.display='flex';a.firstElementChild.textContent=t;a.lastElementChild.style.display=fn?'':'none';a.lastElementChild.onclick=()=>{a.style.display='none';fn()};clearTimeout(to);to=setTimeout(()=>a.style.display='none',5000)}
+async function passo(id,d){const i=L.find(x=>x.id===id);try{const r=await api('passo',{id,d});Object.assign(i,r);pinta();aviso(`${i.title}: ${onde(i).toLowerCase()}`,d>0?()=>passo(id,-1):null)}catch(e){aviso(typeof e==='string'?e:'O PC não respondeu. Ele está ligado e no mesmo Wi-Fi?')}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(b?.dataset.f){f=b.dataset.f;pinta()}else if(b?.dataset.m)passo(+b.dataset.m,1)});
+$('#q').addEventListener('input',pinta);
+async function carrega(){try{L=await api('estante');pinta()}catch(e){if(!L.length)$('#l').innerHTML=`<p id="m">${esc(typeof e==='string'?e:'O PC não respondeu. Confira se ele está ligado e no mesmo Wi-Fi.')}</p>`}}
+carrega();document.addEventListener('visibilitychange',()=>{if(!document.hidden)carrega()});
+</script></body></html>

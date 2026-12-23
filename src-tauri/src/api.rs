@@ -25,7 +25,7 @@ pub fn agent() -> &'static ureq::Agent {
     })
 }
 
-fn done(site: &str, r: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
+pub fn done(site: &str, r: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
     match r {
         Ok(r) => r.into_json().map_err(|_| format!("{site} respondeu algo inesperado.")),
         Err(ureq::Error::Status(429, _)) => Err(format!("{site} pediu para esperar um pouco (muitas buscas seguidas).")),
@@ -34,7 +34,7 @@ fn done(site: &str, r: Result<ureq::Response, ureq::Error>) -> Result<Value, Str
     }
 }
 
-fn anilist(query: &str, vars: Value) -> Result<Value, String> {
+pub fn anilist(query: &str, vars: Value) -> Result<Value, String> {
     let u = base("TG_ANILIST", "https://graphql.anilist.co");
     let r = done("AniList", agent().post(&u).set("Accept", "application/json").send_json(json!({"query": query, "variables": vars})))?;
     if r["data"].is_null() {
@@ -43,7 +43,7 @@ fn anilist(query: &str, vars: Value) -> Result<Value, String> {
     Ok(r["data"].clone())
 }
 
-const MEDIA: &str = "id idMal type format countryOfOrigin episodes chapters duration status genres siteUrl
+pub const MEDIA: &str = "id idMal type format countryOfOrigin episodes chapters duration status genres siteUrl
   title{romaji english native} coverImage{extraLarge large} nextAiringEpisode{episode airingAt} externalLinks{site url}";
 
 pub fn from_media(m: &Value) -> Value {
@@ -117,8 +117,21 @@ pub fn search(kind: &str, q: &str) -> Result<Vec<Value>, String> {
             if kind == "filme" {
                 arg.push_str(",format:MOVIE");
             }
-            let d = anilist(&format!("query($q:String,$t:MediaType{decl}){{Page(perPage:18){{media(search:$q,type:$t,isAdult:false,sort:SEARCH_MATCH{arg}){{{MEDIA}}}}}}}"), vars)?;
-            Ok(d["Page"]["media"].as_array().cloned().unwrap_or_default().iter().map(from_media).collect())
+            let r = anilist(&format!("query($q:String,$t:MediaType{decl}){{Page(perPage:18){{media(search:$q,type:$t,isAdult:false,sort:SEARCH_MATCH{arg}){{{MEDIA}}}}}}}"), vars)
+                .map(|d| d["Page"]["media"].as_array().cloned().unwrap_or_default().iter().map(from_media).collect::<Vec<_>>());
+            if kind != "filme" {
+                return r;
+            }
+            // cinema primeiro, depois os filmes de anime que ainda nao apareceram
+            match (crate::extras::movies(q), r) {
+                (Err(e), Err(_)) => Err(e),
+                (a, b) => {
+                    let mut v = a.unwrap_or_default();
+                    let nomes: Vec<String> = v.iter().map(|x| norm(x["title"].as_str().unwrap_or(""))).collect();
+                    v.extend(b.unwrap_or_default().into_iter().filter(|x| !nomes.contains(&norm(x["title"].as_str().unwrap_or("")))));
+                    Ok(v)
+                }
+            }
         }
     }
 }
@@ -529,6 +542,23 @@ mod tests {
         println!("usuario errado: {:?}", mal_user("zz_nao_existe_99x").map(|v| v.len()));
         let t = crate::db::now();
         println!("agenda do AniList: {:?}", anilist_sync(&[21], t - 8 * 86400, t + 14 * 86400).map(|(m, a)| (m.len(), a.len())));
+        match crate::extras::movies("Interstellar") {
+            Ok(v) if !v.is_empty() => println!("ok   filme de cinema: {} {} | {:?}", v[0]["title"], v[0]["cover"], v[0]["source_id"].as_str().and_then(crate::extras::movie_info)),
+            x => { println!("ERRO filmes: {x:?}"); ruim.push("filmes") }
+        }
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::init(&c).unwrap();
+        for i in [json!({"kind":"jogo","title":"Portal 2","source":"steam","source_id":"620","status":"quero"}), json!({"kind":"anime","title":"One Piece","source":"anilist","source_id":"21","status":"andamento","score":9})] {
+            crate::db::save_item(&c, &i).unwrap();
+        }
+        let m = std::sync::Mutex::new(c);
+        crate::extras::offers(&m);
+        println!("ofertas de hoje: {:?}", crate::db::rows(&m.lock().unwrap(), "SELECT tipo, title, texto, url FROM ofertas", &[]));
+        match crate::extras::recommend(&m) {
+            Ok(v) if v.len() > 3 => println!("ok   sugestoes: {:?}", v.iter().take(4).map(|x| (&x["title"], &x["kind"])).collect::<Vec<_>>()),
+            x => { println!("ERRO sugestoes: {x:?}"); ruim.push("sugestoes") }
+        }
+        println!("capa para a imagem: {:?}", crate::extras::image_data("https://images.metahub.space/poster/medium/tt0816692/img").map(|x| x.len()));
         assert!(ruim.is_empty(), "falharam: {ruim:?}");
     }
     #[test]

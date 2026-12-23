@@ -16,7 +16,7 @@ fn base_name(p: &str) -> &str {
     p.rsplit(['/', '\\']).next().unwrap_or("")
 }
 
-fn unb64(s: &str) -> Vec<u8> {
+pub fn unb64(s: &str) -> Vec<u8> {
     let (mut o, mut acc, mut n) = (vec![], 0u32, 0);
     for c in s.bytes() {
         let v = match c {

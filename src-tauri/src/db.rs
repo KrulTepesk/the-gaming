@@ -3,8 +3,8 @@ use rusqlite::{params, types::ValueRef, Connection, Result};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-pub const TABLES: [&str; 9] = [
-    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "settings",
+pub const TABLES: [&str; 10] = [
+    "items", "events", "schedule", "tracks", "covers", "listens", "sessions", "tasks", "metas", "settings",
 ];
 
 pub fn now() -> i64 {
@@ -68,10 +68,14 @@ pub fn init(c: &Connection) -> Result<()> {
         CREATE TABLE IF NOT EXISTS tasks(
           id INTEGER PRIMARY KEY, item INTEGER REFERENCES items(id) ON DELETE CASCADE,
           name TEXT NOT NULL, period TEXT NOT NULL DEFAULT 'dia', done INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS vistos(item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, key TEXT NOT NULL, PRIMARY KEY(item,key));
+        CREATE TABLE IF NOT EXISTS metas(id INTEGER PRIMARY KEY, tipo TEXT NOT NULL, valor REAL NOT NULL, periodo TEXT NOT NULL, avisado TEXT);
+        CREATE TABLE IF NOT EXISTS mal_fila(item INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS ofertas(key TEXT PRIMARY KEY, tipo TEXT NOT NULL, title TEXT NOT NULL, texto TEXT, url TEXT, img TEXT, fim INTEGER, avisado INTEGER NOT NULL DEFAULT 0, ativa INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
     )?;
     // colunas que chegaram depois da 0.1.0
-    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT")] {
+    for (col, ty) in [("icon", "TEXT"), ("img_try", "INTEGER NOT NULL DEFAULT 0"), ("mal_id", "TEXT"), ("base", "REAL NOT NULL DEFAULT 0"), ("last_url", "TEXT")] {
         let has: bool = c.query_row("SELECT COUNT(*) FROM pragma_table_info('items') WHERE name=?1", [col], |r| r.get(0))?;
         if !has {
             c.execute(&format!("ALTER TABLE items ADD COLUMN {col} {ty}"), [])?;
@@ -212,6 +216,97 @@ pub fn bump(c: &Connection, id: i64, season: i64, progress: f64, amount: f64, st
     Ok(())
 }
 
+/// Proximo passo de um item: (temporada, numero, quanto conta, situacao). `d` = 1 ou -1.
+pub fn next(i: &Value, d: f64) -> Option<(i64, f64, f64, String)> {
+    let (mut s, p) = (i["season"].as_i64().unwrap_or(1), i["progress"].as_f64().unwrap_or(0.0));
+    let mut st = i["status"].as_str().unwrap_or("andamento").to_string();
+    if d < 0.0 {
+        return (p >= 1.0).then(|| (s, p - 1.0, -1.0, if st == "completo" { "andamento".into() } else { st }));
+    }
+    if st == "quero" || st == "pausado" {
+        st = "andamento".into();
+    }
+    if i["kind"] == "filme" {
+        return (p < 1.0).then(|| (s, 1.0, 1.0, "completo".into()));
+    }
+    let mut n = p.floor() + 1.0;
+    if i["kind"] == "serie" {
+        let t: Value = serde_json::from_str(i["seasons"].as_str().unwrap_or("{}")).unwrap_or_default();
+        if t[s.to_string()].as_f64().is_some_and(|m| m > 0.0 && n > m) {
+            t[(s + 1).to_string()].as_f64()?;
+            (s, n) = (s + 1, 1.0);
+            return Some((s, n, 1.0, st));
+        }
+    } else if let Some(t) = i["total"].as_f64().filter(|t| *t > 0.0) {
+        if p >= t {
+            return None;
+        }
+        if n >= t {
+            (n, st) = (t, "completo".into());
+        }
+    }
+    Some((s, n, n - p, st))
+}
+
+/// Marca ate o numero dado (vindo da deteccao, do leitor ou do celular).
+pub fn mark(c: &Connection, id: i64, season: i64, num: f64) -> std::result::Result<(), String> {
+    let l = rows(c, "SELECT kind, season, progress, total, status FROM items WHERE id=?1", &[&id]).map_err(|e| e.to_string())?;
+    let i = l.first().ok_or("Essa obra saiu da estante.")?;
+    let p = i["progress"].as_f64().unwrap_or(0.0);
+    let amount = if i["kind"] == "serie" && i["season"].as_i64() != Some(season) { num } else { num - p };
+    let fim = i["kind"] == "filme" || i["kind"] != "serie" && i["total"].as_f64().is_some_and(|t| t > 0.0 && num >= t);
+    bump(c, id, season, num, amount, if fim { "completo" } else { "andamento" })
+}
+
+/// Inicio do periodo da meta em segundos (semana comeca na segunda).
+pub fn period_start(c: &Connection, p: &str) -> i64 {
+    let sql = if p == "mes" {
+        "SELECT CAST(strftime('%s','now','localtime','start of month','utc') AS INTEGER)"
+    } else {
+        "SELECT CAST(strftime('%s','now','localtime','start of day','weekday 0','-6 days','utc') AS INTEGER)"
+    };
+    c.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
+}
+
+/// Metas com o andamento do periodo atual.
+pub fn metas(c: &Connection) -> Result<Vec<Value>> {
+    let mut l = rows(c, "SELECT * FROM metas ORDER BY id", &[])?;
+    for m in &mut l {
+        let de = period_start(c, m["periodo"].as_str().unwrap_or("semana"));
+        let sql = match m["tipo"].as_str().unwrap_or("") {
+            "ep" => "SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND i.kind IN ('anime','serie','filme')",
+            "cap" => "SELECT SUM(e.amount) FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND i.kind IN ('manga','manhua','manhwa')",
+            _ => "SELECT SUM(seconds)/3600.0 FROM sessions WHERE ts>=?1",
+        };
+        let v: f64 = c.query_row(sql, [de], |r| r.get::<_, Option<f64>>(0))?.unwrap_or(0.0).max(0.0);
+        m["feito"] = json!(v);
+        m["de"] = json!(de);
+    }
+    Ok(l)
+}
+
+/// Avisos de meta batida ou limite passado, uma vez por periodo.
+pub fn metas_due(c: &Connection) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for m in metas(c).unwrap_or_default() {
+        let (v, f) = (m["valor"].as_f64().unwrap_or(0.0), m["feito"].as_f64().unwrap_or(0.0));
+        let de = m["de"].to_string();
+        if v <= 0.0 || f < v || m["avisado"].as_str() == Some(de.as_str()) {
+            continue;
+        }
+        let _ = c.execute("UPDATE metas SET avisado=?2 WHERE id=?1", params![m["id"].as_i64(), de]);
+        let p = if m["periodo"] == "mes" { "no mês" } else { "na semana" };
+        let un = |a: &'static str, b: &'static str| if v == 1.0 { a } else { b };
+        out.push(match m["tipo"].as_str().unwrap_or("") {
+            "limite" => ("Limite de jogo".into(), format!("Você passou de {v} {} {p}.", un("hora", "horas"))),
+            "ep" => ("Meta batida!".into(), format!("{v} {} {p}.", un("episódio", "episódios"))),
+            "cap" => ("Meta batida!".into(), format!("{v} {} {p}.", un("capítulo", "capítulos"))),
+            _ => ("Meta batida!".into(), format!("{v} {} de jogo {p}.", un("hora", "horas"))),
+        });
+    }
+    out
+}
+
 pub fn top_music(c: &Connection, from: i64, to: i64, limit: i64) -> Result<Value> {
     let p: &[&dyn rusqlite::ToSql] = &[&from, &to, &limit];
     let w = "FROM listens l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover
@@ -280,7 +375,9 @@ pub fn export(c: &Connection) -> Result<Value> {
     let mut m = Map::new();
     m.insert("thegaming".into(), json!(1));
     for t in TABLES {
-        m.insert(t.into(), json!(rows(c, &format!("SELECT * FROM {t}"), &[])?));
+        // o segredo do celular nao vai para a copia de seguranca
+        let f = if t == "settings" { " WHERE k NOT IN ('tel_token','mal_nome')" } else { "" };
+        m.insert(t.into(), json!(rows(c, &format!("SELECT * FROM {t}{f}"), &[])?));
     }
     Ok(Value::Object(m))
 }
@@ -341,6 +438,28 @@ mod tests {
         assert_eq!(stats(&c, 0, now() + 10).unwrap()["finished"].as_array().unwrap().len(), 1);
         save_item(&c, &json!({"id":id,"status":"andamento"})).unwrap();
         assert_eq!(stats(&c, 0, now() + 10).unwrap()["finished"].as_array().unwrap().len(), 0);
+    }
+    #[test]
+    fn proximo_e_marcar() {
+        let i = |v: Value| next(&v, 1.0);
+        let se = r#"{"1":9,"2":10}"#;
+        assert_eq!(i(json!({"kind":"serie","season":1,"progress":9,"seasons":se,"status":"andamento"})), Some((2, 1.0, 1.0, "andamento".into())));
+        assert_eq!(i(json!({"kind":"serie","season":2,"progress":10,"seasons":se,"status":"andamento"})), None);
+        assert_eq!(i(json!({"kind":"anime","season":1,"progress":11,"total":12,"status":"andamento"})), Some((1, 12.0, 1.0, "completo".into())));
+        assert_eq!(i(json!({"kind":"manga","season":1,"progress":10.5,"status":"quero"})), Some((1, 11.0, 0.5, "andamento".into())));
+        assert_eq!(next(&json!({"kind":"anime","season":1,"progress":12,"status":"completo"}), -1.0), Some((1, 11.0, -1.0, "andamento".into())));
+        let c = mem();
+        let id = save_item(&c, &json!({"kind":"manhua","title":"X","progress":10,"status":"quero"})).unwrap();
+        c.execute("INSERT INTO metas(tipo,valor,periodo) VALUES('cap',5,'mes'),('limite',1,'semana')", []).unwrap();
+        mark(&c, id, 1, 14.0).unwrap();
+        assert_eq!(metas(&c).unwrap()[0]["feito"], json!(4.0));
+        assert!(metas_due(&c).is_empty());
+        mark(&c, id, 1, 16.0).unwrap();
+        c.execute("INSERT INTO sessions(item,ts,seconds) VALUES(?1,?2,7200)", params![id, now()]).unwrap();
+        assert_eq!(metas_due(&c).len(), 2);
+        assert!(metas_due(&c).is_empty(), "avisa uma vez por periodo");
+        let (s, m) = (period_start(&c, "semana"), period_start(&c, "mes"));
+        assert!(s <= now() && now() - s < 7 * 86400 && m <= now() && now() - m < 31 * 86400 + 3600);
     }
     #[test]
     fn lista_importada() {

@@ -1,7 +1,8 @@
 'use strict';
-let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
+let recL=[],dk='';let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
 const f={kind:'',st:'andamento',q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
-const PAG={hoje:'Hoje',estante:'Estante',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
+const ATALHOS=['Ctrl+Alt+G','Ctrl+Shift+Space','Alt+Space','Ctrl+Alt+F',''];
+const PAG={hoje:'Hoje',estante:'Estante',descobrir:'Descobrir',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
 const TEMA={'':'Noite',papel:'Papel',neon:'Neon',lua:'Lua de sangue',mata:'Floresta'};
 const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
 const item=id=>itens.find(x=>x.id===+id);
@@ -19,7 +20,7 @@ const chips=(o,v,a)=>`<div class="chips">${Object.entries(o).map(([k,t])=>`<butt
 const V={
 async hoje(){
   const d0=new Date();d0.setHours(0,0,0,0);const dias=[...Array(8)].map((_,n)=>{const d=new Date(d0);d.setDate(d.getDate()+n);return d});
-  const [ag,tk]=await Promise.all([call('agenda',{from:dias[0]/1000,to:dias[7]/1000}),call('tasks')]);
+  const [ag,tk,of]=await Promise.all([call('agenda',{from:dias[0]/1000,to:dias[7]/1000}),call('tasks'),call('ofertas')]),gr=of.filter(o=>o.tipo==='gratis');
   const and=itens.filter(i=>i.status==='andamento').sort((a,b)=>(faltam(b)>0)-(faltam(a)>0)||b.updated-a.updated).slice(0,14);
   const pend=tk.filter(t=>t.done*1000<+periodo(t.period,hora(),diaS()));
   const data=cap(d0.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}));
@@ -28,6 +29,7 @@ async hoje(){
     <div class="linha"><button class="bt p" data-a="add">Adicionar o primeiro</button><button class="bt" data-a="ir-anilist">Trazer do MyAnimeList ou AniList</button></div></div>${semana(dias,ag)}`;
   return`<div class="topo"><h1>${data}</h1><button class="bt p" data-a="add">Adicionar</button></div>
   ${pend.length?`<p style="margin-top:10px"><button class="lk" data-a="pag" data-v="rotina">${pl(pend.length,'tarefa da rotina pendente','tarefas da rotina pendentes')}</button></p>`:''}
+  ${gr.length?`<p style="margin-top:${pend.length?4:10}px"><button class="lk" data-a="pag" data-v="descobrir">${esc(gr[0].title)} de graça na Epic Games, até ${quando(gr[0].fim)}</button></p>`:''}
   <h2>Continuar</h2>${and.length?`<div class="fila">${and.map(livro).join('')}</div>`:'<p class="mute">Nada em andamento. Abra algo da estante e marque o primeiro episódio ou capítulo.</p>'}
   ${semana(dias,ag)}
   <section class="sorteio"><div><h2>O que eu faço agora?</h2>${chips({20:'20 min',40:'40 min',60:'1 hora',120:'2 horas ou mais'},so.t,'so-t')}
@@ -42,6 +44,18 @@ async estante(){
   <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',novos:'Mais novidades',nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select>
   <input id="f-q" type="search" placeholder="Procurar na estante" aria-label="Procurar na estante" value="${esc(f.q)}"></div><div id="grade">${grade()}</div>`;
 },
+async descobrir(){
+  const [of,rc]=await Promise.all([call('ofertas'),call('recs',{novo:false}).catch(e=>({erro:e}))]);recL=Array.isArray(rc)?rc:[];
+  const g=of.filter(o=>o.tipo==='gratis'),p=of.filter(o=>o.tipo==='promo');
+  const oc=o=>`<div class="k-jogo"><button class="capa" data-a="url" data-v="${esc(o.url)}" aria-label="${esc(o.title)}">${capa({kind:'jogo',title:o.title,cover:o.img})}</button><div class="tit">${esc(o.title)}</div><small class="mute">${o.fim?'Até '+quando(o.fim):esc(o.texto)}</small></div>`;
+  const vis=recL.filter(x=>!itens.some(i=>i.source===x.source&&i.source_id===x.source_id)&&(!dk||(dk==='ler')===read(x)));
+  return`<div class="topo"><h1>Descobrir</h1></div>
+  ${g.length?`<h2>De graça na Epic Games</h2><div class="res">${g.map(oc).join('')}</div>`:''}
+  ${p.length?`<h2>Da sua fila, em promoção</h2><div class="res">${p.map(oc).join('')}</div>`:''}
+  <div class="topo" style="align-items:center;margin-top:36px"><h2 style="margin:0">Para você</h2>${recL.length?chips({'':'Tudo',ver:'Para ver',ler:'Para ler'},dk,'dk'):''}</div>
+  ${rc.erro?`<p class="erro">${esc(rc.erro)}</p>`:vis.length?`<div class="res">${vis.slice(0,24).map(x=>`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}</div><small class="mute">Porque você curtiu ${esc(x.por.length>40?x.por.slice(0,38).trim()+'…':x.por)}</small><div class="linha" style="flex-wrap:nowrap"><button class="bt" data-a="recpega" data-id="${x.source_id}">Adicionar</button><button class="bt" style="width:auto;padding:4px 10px" data-a="recno" data-id="${x.source_id}" aria-label="Não quero ${esc(x.title)}" title="Não quero">×</button></div></div>`).join('')}</div><p style="margin-top:20px"><button class="lk" data-a="recnovo">Procurar de novo</button></p>`
+  :`<p class="mute" style="margin-top:14px">${recL.length?'Nada desse tipo agora.':'Dê nota 7 ou mais aos animes e mangás que você gostou. As sugestões saem deles.'}</p>`}`;
+},
 async musicas(){
   const [a,b]=faixa(per);const [t,h]=await Promise.all([call('top',{from:a,to:b}),call('history')]);
   const s=t.sum;
@@ -54,7 +68,7 @@ async musicas(){
   :`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${h.length?'Nada tocou nesse período':'Dê play em qualquer música'}</h2><p>O The Gaming vê o que toca no Windows (Spotify, YouTube e outros) e conta depois de 30 segundos. Só conta enquanto ela estiver aberta, mesmo que na bandeja.</p>${conf.autostart?'':'<button class="bt" data-a="auto">Abrir junto com o Windows</button>'}</div>`}`;
 },
 async rotina(){
-  const tk=await call('tasks'),g={};for(const t of tk)(g[t.game||'Geral']??=[]).push(t);
+  const [tk,mt]=await Promise.all([call('tasks'),call('metas')]),g={};for(const t of tk)(g[t.game||'Geral']??=[]).push(t);
   const jogos=itens.filter(i=>i.kind==='jogo');
   const prox=p=>{const d=periodo(p,hora(),diaS());d.setDate(d.getDate()+(p==='dia'?1:7));return dur((d-Date.now())/1000)};
   return`<div class="topo"><h1>Rotina</h1><p class="mute">Diárias zeram em ${prox('dia')}. Semanais, em ${dias(prox('semana'))}.</p></div>
@@ -62,24 +76,27 @@ async rotina(){
   <select name="g" aria-label="Jogo" style="width:auto"><option value="">Geral</option>${jogos.map(j=>`<option value="${j.id}">${esc(j.title)}</option>`).join('')}</select>
   <select name="p" aria-label="Repetição" style="width:auto"><option value="dia">Todo dia</option><option value="semana">Toda semana</option></select><button class="bt p">Criar tarefa</button></form>
   ${tk.length?Object.entries(g).map(([n,l])=>`<section class="jogo"><h3>${(j=>j&&(j.icon||j.cover)?`<img src="${esc(j.icon||j.cover)}" alt="">`:'')(item(l[0].item))}${esc(n)}</h3>${l.map(t=>{const ok=t.done*1000>=+periodo(t.period,hora(),diaS());return`<div class="tarefa ${ok?'feita':''}"><label><input type="checkbox" data-t="${t.id}" ${ok?'checked':''}><span>${esc(t.name)}</span></label><span class="mute">${t.period==='dia'?'Diária':'Semanal'}</span><button class="lk" data-a="deltask" data-id="${t.id}">Apagar</button></div>`}).join('')}</section>`).join('')
-  :'<p class="mute" style="margin-top:26px">Crie as diárias e semanais dos seus jogos. Elas desmarcam sozinhas na hora do reset, que você muda em Ajustes.</p>'}`;
+  :'<p class="mute" style="margin-top:26px">Crie as diárias e semanais dos seus jogos. Elas desmarcam sozinhas na hora do reset, que você muda em Ajustes.</p>'}
+  <h2>Metas</h2>${mt.map(m=>{const l=m.tipo==='limite',r=m.feito/m.valor,u=m.valor===1,q={ep:u?'episódio':'episódios',cap:u?'capítulo':'capítulos',jogo:u?'hora de jogo':'horas de jogo',limite:u?'hora de jogo':'horas de jogo'}[m.tipo];return`<div class="meta ${l&&r>=1?'passou':''}"><div class="linha" style="justify-content:space-between"><b>${l?'No máximo ':''}${n1(m.valor)} ${q} ${m.periodo==='mes'?'no mês':'na semana'}</b><span class="mute num">${n1(Math.floor(m.feito*10)/10)} de ${n1(m.valor)} <button class="lk" data-a="delmeta" data-id="${m.id}">Apagar</button></span></div><i><u style="width:${Math.min(100,r*100)}%"></u></i></div>`}).join('')}
+  <form id="nmeta" class="linha" style="margin-top:14px"><input name="v" type="number" min="1" step="1" required placeholder="100" aria-label="Quanto" style="width:100px"><select name="t" aria-label="O quê" style="width:auto"><option value="cap">capítulos</option><option value="ep">episódios</option><option value="jogo">horas de jogo</option><option value="limite">horas de jogo no máximo</option></select><select name="p" aria-label="Período" style="width:auto"><option value="semana">na semana</option><option value="mes">no mês</option></select><button class="bt">Criar meta</button></form>`;
 },
 async retro(){
-  const s=await call('stats',{from:+new Date(ano,0,1)/1000,to:+new Date(ano+1,0,1)/1000});
+  const cq=await call('conquistas');const s=retS=await call('stats',{from:+new Date(ano,0,1)/1000,to:+new Date(ano+1,0,1)/1000});
   const soma=l=>l.reduce((a,x)=>a+x.n,0),vid=s.items.filter(x=>!LER.includes(x.kind)),ler=s.items.filter(read);
   const jg=s.games.reduce((a,x)=>a+x.seconds,0),gs={};
   for(const x of s.items)for(const g of genres(x))gs[gen(g)]=(gs[gen(g)]||0)+x.n*(read(x)?5:x.minutes||24);
   const tg=Object.entries(gs).sort((a,b)=>b[1]-a[1]).slice(0,5),tot=s.items.length+s.games.length+s.music.sum.plays;
   const M={ep:'Episódios',cap:'Capítulos',jogo:'Jogo',musica:'Música'},mx=Math.max(1,...s.months.map(m=>m[met]));
-  const top=(t,l,v)=>l.length?`<section><h2>${t}</h2><div class="lista">${l.slice(0,5).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,x.kind)}<div><b>${esc(x.title)}</b></div><span class="mute num">${v(x)}</span></div>`).join('')}</div></section>`:'';
-  return`<div class="topo"><h1>Seu ${ano}</h1><div class="linha"><button class="bt" data-a="ano" data-v="-1">${ano-1}</button>${ano<new Date().getFullYear()?`<button class="bt" data-a="ano" data-v="1">${ano+1}</button>`:''}</div></div>
+  const top=(t,l,v)=>l.length?`<section><h2>${t}</h2><div class="lista">${l.slice(0,5).map((x,n)=>`<div class="li"><span class="pos num">${n+1}</span>${mini(x,x.kind||(x.plays!=null?'musica':'jogo'))}<div><b>${esc(x.title)}</b></div><span class="mute num">${v(x)}</span></div>`).join('')}</div></section>`:'';
+  return`<div class="topo"><h1>Seu ${ano}</h1><div class="linha">${tot?'<button class="bt p" data-a="cartao">Fazer imagem</button>':''}<button class="bt" data-a="ano" data-v="-1">${ano-1}</button>${ano<new Date().getFullYear()?`<button class="bt" data-a="ano" data-v="1">${ano+1}</button>`:''}</div></div>
   ${!tot?`<p class="mute" style="margin-top:20px">Ainda não tem nada registrado em ${ano}. Conforme você marca episódios, joga e ouve música, o resumo vai se montando aqui.</p>`:`
   <div class="grandes"><div><b>${n1(soma(vid))}</b><span>episódios e filmes</span></div><div><b>${n1(soma(ler))}</b><span>capítulos</span></div><div><b>${dur(jg)}</b><span>jogando</span></div><div><b>${dur(s.music.sum.seconds)}</b><span>de música</span></div><div><b>${n1(s.finished.length)}</b><span>${s.finished.length===1?'obra terminada':'obras terminadas'}</span></div></div>
   <div class="topo" style="align-items:center;margin-top:36px"><h2 style="margin:0">Mês a mês</h2>${chips(M,met,'met')}</div>
   <div class="barras">${[...Array(12)].map((_,i)=>{const m=s.months.find(x=>x.m===`${ano}-${String(i+1).padStart(2,'0')}`),v=m?m[met]:0;return`<div>${v?`<span class="num">${met==='jogo'||met==='musica'?dur(v):n1(v)}</span>`:''}<i style="height:${v/mx*76}%;${v?'':'opacity:.25'}"></i>${new Date(2020,i).toLocaleDateString('pt-BR',{month:'short'}).replace('.','')}</div>`}).join('')}</div>
   <div class="duas" style="grid-template-columns:repeat(auto-fit,minmax(310px,1fr))">${top('Mais assistidos',vid,x=>pl(x.n,'ep.','eps.'))}${top('Mais lidos',ler,x=>pl(x.n,'cap.','caps.'))}${top('Mais jogados',s.games,x=>dur(x.seconds))}${top('Mais ouvidas',s.music.tracks,x=>n1(x.plays)+'×')}
   ${tg.length?`<section><h2>Seus gêneros</h2><div class="lista">${tg.map(([g],n)=>`<div class="li" style="grid-template-columns:30px 1fr"><span class="pos num">${n+1}</span><b>${esc(g)}</b></div>`).join('')}</div></section>`:''}
-  ${s.game_music.length?`<section><h2>Trilha dos seus jogos</h2><div class="lista">${s.game_music.slice(0,5).map(x=>`<div class="li" style="grid-template-columns:1fr auto"><div><b>${esc(x.artist)}</b><span class="mute">jogando ${esc(x.game)}</span></div><span class="mute num">${n1(x.plays)}×</span></div>`).join('')}</div></section>`:''}</div>`}`;
+  ${s.game_music.length?`<section><h2>Trilha dos seus jogos</h2><div class="lista">${s.game_music.slice(0,5).map(x=>`<div class="li" style="grid-template-columns:1fr auto"><div><b>${esc(x.artist)}</b><span class="mute">jogando ${esc(x.game)}</span></div><span class="mute num">${n1(x.plays)}×</span></div>`).join('')}</div></section>`:''}</div>`}
+  ${conq(cq)}`;
 },
 async ajustes(){
   conf=await call('settings');const [pl_,hd]=await Promise.all([call('players'),call('hidden_tracks')]);
@@ -88,22 +105,25 @@ async ajustes(){
   const op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
   const sem=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
   return`<h1>Ajustes</h1><div class="aj"><h2>Aparência</h2>${chips({...TEMA,...(fundo?{img:'Minha imagem'}:{})},conf.tema||'','tema')}
-  <div class="fundoop">${fundo?`<img src="${fundo}" alt="Sua imagem de fundo">`:''}<div><div class="linha"><label class="bt ${fundo?'':'p'}" style="cursor:pointer">${fundo?'Trocar imagem de fundo':'Fazer um tema com uma imagem'}<input type="file" id="ffundo" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${fundo?'<button class="lk" data-a="semfundo">Tirar</button>':''}</div>
-  ${fundo?`<div class="linha" style="margin-top:12px;gap:18px"><label class="linha"><input type="checkbox" data-c="comfundo" ${conf.comfundo!=='0'?'checked':''}> Mostrar no fundo</label><label class="linha">Força <input type="range" id="forca" min="10" max="95" value="${+(conf.forca??55)}"></label></div>`:'<p class="mute" style="margin-top:8px;font-size:14px">A imagem vira o fundo e as cores do app saem dela. Também dá para copiar uma imagem e apertar Ctrl+V nesta tela.</p>'}</div></div>
-  <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
+  <div class="fundoop">${bgl.map(x=>`<span class="bgm"><button data-a="bgsel" data-v="${x.key}" aria-pressed="${x.key===bgk}" aria-label="Usar esta imagem"><img src="${x.mini}" alt=""></button><button class="bgx" data-a="bgdel" data-v="${x.key}" aria-label="Tirar esta imagem">×</button></span>`).join('')}
+  <label class="bt ${bgl.length?'':'p'}" style="cursor:pointer">${bgl.length?'Mais uma imagem':'Fazer um tema com uma imagem'}<input type="file" id="ffundo" accept="image/*" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
+  ${bgl.length?`<div class="linha" style="margin-top:14px;gap:18px"><label class="linha"><input type="checkbox" data-c="comfundo" ${conf.comfundo!=='0'?'checked':''}> Mostrar no fundo</label><label class="linha">Força <input type="range" id="forca" min="10" max="95" value="${+(conf.forca??55)}"></label>${bgl.length>1?`<label class="linha">Trocar <select data-s="fundomodo" style="width:auto">${Object.entries({fixo:'Só quando eu quiser',dia:'Todo dia',hora:'Manhã, tarde, noite e madrugada'}).map(([k,t])=>`<option value="${k}" ${(conf.fundomodo||'fixo')===k?'selected':''}>${t}</option>`).join('')}</select></label>`:''}</div>`:'<p class="mute" style="margin-top:8px;font-size:14px">A imagem vira o fundo e as cores do app saem dela. Também dá para copiar uma imagem e apertar Ctrl+V nesta tela.</p>'}
+  <h2>No computador</h2>${op('Abrir junto com o Windows','Fica na bandeja, contando música e tempo de jogo.',ck('autostart',conf.autostart))}${op('Marcar o que eu vejo','Reconhece o episódio ou capítulo pelo título da janela do navegador. Os títulos não são guardados.',`<select data-s="auto" style="width:auto">${Object.entries({perguntar:'Perguntar antes',sozinho:'Marcar sozinho',nao:'Desligado'}).map(([k,t])=>`<option value="${k}" ${(conf.auto||'perguntar')===k?'selected':''}>${t}</option>`).join('')}</select>`)}${op('Busca rápida','Abre por cima de qualquer programa, com um atalho do teclado.',`<select id="atalho" style="width:auto">${ATALHOS.map(k=>`<option value="${k}" ${(conf.atalho??'Ctrl+Alt+G')===k?'selected':''}>${k||'Desligada'}</option>`).join('')}</select>`)}${op('Avisar de jogos de graça e promoções','Epic Games, e o que está na sua fila na Steam.',ck('ofertas',conf.ofertas!=='0'))}${op('Avisar quando sair episódio ou capítulo','Só do que está em andamento.',ck('avisos',conf.avisos!=='0'))}
+  <h2>No celular</h2><div class="op"><div><b>Estante no celular</b><p>Abre no navegador do celular, no mesmo Wi-Fi, com este PC ligado. Se o Windows perguntar, permita em redes privadas.</p></div><input type="checkbox" id="tel" aria-label="Estante no celular" ${conf.tel==='1'?'checked':''}></div><div id="telqr"></div>
   <h2>Rotina</h2>${op('Hora do reset diário','',`<select data-s="hora" style="width:auto">${[...Array(24)].map((_,h)=>`<option value="${h}" ${h===hora()?'selected':''}>${h}h</option>`).join('')}</select>`)}${op('Dia do reset semanal','',`<select data-s="dia" style="width:auto">${sem.map((d,n)=>`<option value="${n}" ${n===diaS()?'selected':''}>${d}</option>`).join('')}</select>`)}
   <h2>Música</h2>${op('Contar vídeos longos do navegador','Desligado, ignora lives e vídeos com mais de 15 minutos.',ck('long',conf.long==='1'))}
   ${apps.map(a=>op(esc(appNome(a)),'Contar o que toca neste programa.',`<input type="checkbox" data-app="${esc(a)}" aria-label="Contar ${esc(appNome(a))}" ${ig.includes(a)?'':'checked'}>`)).join('')}
   ${hd.length?op('Marcadas como “não é música”',hd.slice(0,8).map(x=>esc(x.title)).join(', ')+(hd.length>8?'…':''),'<button class="bt" data-a="desocultar">Voltar a contar todas</button>'):''}
   <h2>Seus dados</h2><div class="op" id="anil"><div><b>Trazer minha lista do MyAnimeList</b><p>A lista precisa estar pública. O que já está na estante não muda.</p></div><form class="linha" data-l="mal"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do MyAnimeList" style="width:150px"><button class="bt">Trazer</button></form></div>
   <div class="op"><div><b>Lista do MyAnimeList por arquivo</b><p>Para lista privada: <button class="lk" data-a="malexp">exporte no site</button> (anime e mangá, um de cada vez) e escolha o arquivo aqui.</p></div><label class="bt" style="cursor:pointer" id="fmalb">Escolher arquivo<input type="file" id="fmal" accept=".xml,.gz" multiple style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label></div>
+  <div class="op"><div><b>Mandar meu progresso para o MyAnimeList</b><p>${conf.mal_nome?`Ligado à conta ${esc(conf.mal_nome)}. O que você marca aqui aparece lá em até um minuto.`:'O que você marcar aqui muda lá também. Precisa de um cadastro rápido no site.'}</p></div>${conf.mal_nome?'<button class="bt" data-a="maloff">Desligar</button>':'<button class="bt" data-a="malon">Ligar</button>'}</div>
   <div class="op"><div><b>Trazer minha lista do AniList</b><p>Também precisa estar pública.</p></div><form class="linha" data-l="anilist"><input name="u" required placeholder="Seu usuário" aria-label="Usuário do AniList" style="width:150px"><button class="bt">Trazer</button></form></div>
   ${op('Jogos deste PC','Acha o que está instalado pela Steam, Epic Games e Battle.net.','<button class="bt" data-a="jogospc">Procurar jogos</button>')}
-  ${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll. O site não deixa trazer o histórico.','')}
+  ${op('Crunchyroll','Animes que estão lá já vêm com o botão Assistir na Crunchyroll.','')}
   ${op('Cópia de segurança','Salva tudo num arquivo na pasta Downloads.','<button class="bt" data-a="exportar">Salvar cópia</button>')}${op('Restaurar uma cópia','Troca tudo o que está aqui pelo que está no arquivo.','<label class="bt" style="cursor:pointer">Escolher arquivo<input type="file" id="fi" accept=".json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>')}
   ${op('Agenda e novidades',syncing?'Atualizando agora…':conf.sync_at?`Atualizada ${new Date(conf.sync_at*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'})}.${conf.sync_err?' '+esc(conf.sync_err):''}`:'Ainda não atualizou.',`<button class="bt" data-a="sync" ${syncing?'disabled':''}>Atualizar agora</button>`)}
   <h2>Versão ${esc(conf.version)}</h2>${op('Atualizações',up?.new?`A ${esc(up.new.versao)} já está disponível.`:up?.err?esc(up.err):`Procuro versão nova a cada 5 minutos.${up?.checked?` Última vez: ${new Date(up.checked*1000).toLocaleTimeString('pt-BR',{timeStyle:'short'})}.`:''}`,up?.new?'<button class="bt p" data-a="atualizar">Atualizar agora</button>':'<button class="bt" data-a="procurar">Procurar atualização</button>')}${op('Novidades','O que mudou em cada versão.','<button class="bt" data-a="novidades">Ver novidades</button>')}
-  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, MyAnimeList, TVmaze (CC BY-SA), MangaDex, Steam, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
+  <p class="mute" style="margin-top:34px;font-size:13px">Dados de AniList, MyAnimeList, TVmaze (CC BY-SA), MangaDex, Steam, Epic Games, Cinemeta, Deezer e Wikipédia. Seus registros ficam só neste computador.</p></div>`;
 }};
 const dias=s=>{const h=parseInt(s.replace('.',''));return s.includes(' h')&&h>=48?pl(Math.round(h/24),'dia','dias'):s};
 const ONDE=[['crunchyroll.com','Assistir na Crunchyroll'],['com.epicgames.launcher:','Jogar pela Epic Games'],['battlenet:','Jogar pela Battle.net'],['steam:','Jogar pela Steam'],['netflix.com','Assistir na Netflix'],['primevideo.com','Assistir no Prime Video']];
@@ -141,6 +161,54 @@ function sortear(){
   e.innerHTML=`<div class="esc k-${i.kind}"><button class="capa" data-a="ficha" data-id="${i.id}" aria-label="${esc(i.title)}">${capa(i)}</button><div><h3>${esc(i.title)}</h3><p class="mute">${w}. ${i.status==='quero'?'Para começar hoje.':i.kind==='jogo'||i.kind==='filme'?'':`Você parou em ${onde(i).toLowerCase()}.`}</p><div class="linha" style="margin-top:12px">${i.link?`<button class="bt p" data-a="ir" data-id="${i.id}">${irPara(i)}</button>`:''}<button class="bt" data-a="sortear">Outra opção</button></div></div></div>`;
 }
 
+/* ---------- conquistas ---------- */
+let retS=null;
+function seq(d){/* maior sequencia e a atual, em dias seguidos */
+  let m=0,a=0,p=null;for(const x of d){const t=Date.parse(x+'T12:00Z');a=p!==null&&t-p<1.5*864e5?a+1:1;p=t;m=Math.max(m,a)}
+  const h=Date.parse(new Date().toLocaleDateString('sv')+'T12:00Z');return{m,a:p!==null&&h-p<1.5*864e5?a:0};
+}
+function conq(q){
+  const s=seq(q.dias),L=[['Sequência',s.m,[3,7,30,100],n=>`${n} dias seguidos`],['Episódios',q.ep,[10,100,500,1000],n=>`${n1(n)} episódios`],['Capítulos',q.cap,[50,500,2000,5000],n=>`${n1(n)} capítulos`],['Obras terminadas',q.fim,[1,10,50,100],n=>pl(n,'obra terminada','obras terminadas')],['Horas de jogo',q.jogo,[10,100,500,1000],n=>`${n1(n)} horas`],['Músicas',q.musicas,[50,500,2000,10000],n=>`${n1(n)} músicas`],['Notas',q.notas,[5,25,100,300],n=>`${n} notas dadas`]];
+  return`<h2>Conquistas</h2><p class="mute">${s.a>1?`Você está há ${s.a} dias seguidos com alguma atividade.`:'Marque algo ou jogue todo dia para começar uma sequência.'}</p><div class="conqs">${L.map(([t,v,n,f])=>{const g=n.filter(x=>v>=x).length,px=n[g],de=g?n[g-1]:0;return`<div class="conq n${g}"><b>${t}</b><span>${g?f(n[g-1]):'Ainda não'}</span><div class="niv">${n.map((_,i)=>`<i class="${i<g?'on':''}"></i>`).join('')}</div><small class="mute">${px?`Próxima: ${f(px)}. Faltam ${n1(Math.ceil(px-v))}`:'Completa'}</small></div>`}).join('')}</div>`;
+}
+/* ---------- imagem da retrospectiva ---------- */
+let cartU=null;
+async function cartao(){
+  abre(`${cab('Sua retrospectiva em imagem')}<div id="cart"><p class="mute">Montando a imagem…</p></div>`);
+  const s=retS,c=document.createElement('canvas'),W=c.width=1080,H=c.height=1350,x=c.getContext('2d'),v=k=>getComputedStyle(document.documentElement).getPropertyValue('--'+k).trim();
+  await Promise.all(['400 40px Dela','700 30px Zen','400 30px Zen'].map(f=>document.fonts.load(f)));
+  const [bg,sup,ink,mute,acc,ai]=['bg','sup','ink','mute','acc','acc-ink'].map(v),D='Dela,"Yu Gothic UI",sans-serif',Z='Zen,"Yu Gothic UI","Segoe UI",sans-serif';
+  const corDe=k=>{const e=document.createElement('i');e.className='k-'+k;document.body.append(e);const c=getComputedStyle(e).getPropertyValue('--k').trim();e.remove();return c};
+  const carrega=async u=>{try{const d=u.startsWith('data:')?u:await call('img_data',{url:u}),i=new Image();i.src=d;await i.decode();return i}catch{return null}};
+  const corta=(t,l)=>{if(x.measureText(t).width<=l)return t;while(t&&x.measureText(t+'…').width>l)t=t.slice(0,-1);return t+'…'};
+  const T=(t,X,Y,f,cor,al='left',l=0)=>{x.font=f;x.fillStyle=cor;x.textAlign=al;x.fillText(l?corta(t,l):t,X,Y)};
+  const cap=(i,X,Y,w,h)=>{x.save();x.beginPath();x.roundRect(X,Y,w,h,6);x.clip();x.fillStyle=sup;x.fillRect(X,Y,w,h);if(i){const k=Math.max(w/i.width,h/i.height);x.drawImage(i,X+(w-i.width*k)/2,Y+(h-i.height*k)/2,i.width*k,i.height*k)}x.restore()};
+  x.fillStyle=bg;x.fillRect(0,0,W,H);
+  if(fundo&&conf.comfundo!=='0'){const i=await carrega(fundo);if(i){const k=Math.max(W/i.width,H/i.height);x.globalAlpha=.3;x.drawImage(i,(W-i.width*k)/2,(H-i.height*k)/2,i.width*k,i.height*k);x.globalAlpha=1}}
+  T(`Meu ${ano}`,70,150,`400 92px ${D}`,ink);
+  const soma=l=>l.reduce((a,q)=>a+q.n,0),vid=s.items.filter(q=>!LER.includes(q.kind)),ler=s.items.filter(read);
+  const N=[[n1(soma(vid)),'episódios e filmes'],[n1(soma(ler)),'capítulos'],[dur(s.games.reduce((a,q)=>a+q.seconds,0)),'jogando'],[dur(s.music.sum.seconds),'de música']];
+  N.forEach(([a,b],i)=>{const X=70+(i%2)*480,Y=260+Math.floor(i/2)*130;T(a,X,Y,`400 60px ${D}`,acc,'left',450);T(b,X,Y+38,`400 30px ${Z}`,ink)});
+  const top=[...vid.slice(0,2),...ler.slice(0,1),...s.games.slice(0,1),...vid.slice(2),...ler.slice(1)].filter((q,i,l)=>l.indexOf(q)===i).slice(0,4);
+  const w=217,h=325;for(let i=0;i<top.length;i++){const q=top[i],X=70+i*(w+24),Y=500;const im=q.cover?await carrega(q.cover):null,cor=corDe(q.seconds?'jogo':q.kind)||acc;cap(im,X,Y,w,h);
+    if(!im)T(q.title,X+14,Y+50,`400 24px ${D}`,ink,'left',w-28);
+    x.fillStyle=cor;x.fillRect(X-8,Y+h-84,w+16,60);T(q.seconds?dur(q.seconds):`${n1(q.n)} ${read(q)?'caps.':'eps.'}`,X+10,Y+h-44,`700 28px ${Z}`,'#191b22','left',w-10);T(q.title,X,Y+h+36,`400 24px ${Z}`,ink,'left',w)}
+  let Y=960;if(s.music.tracks.length){T('Mais ouvidas',70,Y,`400 36px ${D}`,ink);for(const[i,q]of s.music.tracks.slice(0,3).entries()){const y=Y+30+i*88;cap(q.cover?await carrega(q.cover):null,70,y,70,70);T(q.title,162,y+32,`700 30px ${Z}`,ink,'left',620);T(q.artist||'',162,y+64,`400 25px ${Z}`,mute,'left',620);T(n1(q.plays)+'×',1010,y+46,`700 30px ${Z}`,ink,'right')}}
+  T('The Gaming',1010,1310,`400 28px ${D}`,mute,'right');
+  cartU=c.toDataURL('image/png');const e=$('#cart');if(e)e.innerHTML=`<img src="${cartU}" alt="Retrospectiva de ${ano}" style="display:block;max-height:56vh;margin:0 auto;border-radius:6px"><div class="linha" style="margin-top:16px;justify-content:center"><button class="bt p" data-a="cartsalva">Salvar em Downloads</button><button class="bt" data-a="cartcopia">Copiar</button></div>`;
+}
+/* ---------- MyAnimeList: enviar ---------- */
+function malon(){abre(`${cab('Ligar ao MyAnimeList')}<ol class="passos"><li>Abra <button class="lk" data-a="url" data-v="https://myanimelist.net/apiconfig">myanimelist.net/apiconfig</button>, entre na sua conta e clique em <b>Create ID</b>.</li>
+  <li>Em <b>App Type</b>, escolha <b>other</b>. Dê um nome, como The Gaming.</li><li>Em <b>App Redirect URL</b>, cole este endereço: <code>http://localhost:47813/mal</code> <button class="lk" data-a="copia" data-v="http://localhost:47813/mal">Copiar</button></li>
+  <li>Preencha o resto como quiser, envie, e copie o <b>Client ID</b> para cá.</li></ol><form id="fmcid" class="linha"><input name="c" required placeholder="Client ID" aria-label="Client ID" value="${esc(conf.mal_cid||'')}" style="flex:1"><button class="bt p">Autorizar no navegador</button></form><p id="malst" class="mute" style="margin-top:12px">Você entra na sua conta no próprio site do MyAnimeList. O app não vê a sua senha.</p>`)}
+async function ligaMal(f){const b=$('button',f);b.disabled=true;$('#malst').textContent='Esperando você autorizar na aba que abriu no navegador…';
+  try{const n=await call('mal_ligar',{cid:f.c.value});conf.mal_nome=n;$('#dlg').close();render();aviso(`Ligado à conta ${n}.`)}catch(e){if($('#malst'))$('#malst').innerHTML=`<span class="erro">${esc(e)}</span>`;b.disabled=false}}
+/* ---------- "marcar o episodio?" ---------- */
+let sg=null;
+function faixaSug(){
+  $('#sug').innerHTML=!sg?'':`<div class="up sugf"><span>${sg.kind==='filme'?`Já viu <b>${esc(sg.title)}</b>? Marcar como visto?`:`Você está ${LER.includes(sg.kind)?'lendo':'vendo'} <b>${esc(sg.title)}</b>. Marcar o ${LER.includes(sg.kind)?'capítulo':'episódio'} ${n1(sg.num)}?`}</span><button class="ja" data-a="sugsim">Marcar</button><button data-a="sugnao">Não</button></div>`;
+}
+
 /* ---------- janela de adicionar ---------- */
 let ad={kind:'anime',q:'',res:[]};
 function abre(h){const d=$('#dlg');d.innerHTML=`<div class="dl">${h}</div>`;d.append(AV);if(!d.open)d.showModal();d.scrollTop=0}
@@ -164,7 +232,7 @@ let nb=0;
 async function buscar(){
   const q=$('#bus input').value.trim();ad.q=q;if(!q)return;const eu=++nb,r=$('#res');r.innerHTML='<p class="mute" style="margin-top:18px">Buscando…</p>';
   try{const l=await call('search',{kind:ad.kind,q});if(eu!==nb||!$('#res'))return;ad.res=l;
-    $('#res').innerHTML=l.length?`<div class="res">${l.map((x,n)=>{const tem=itens.find(i=>i.source===x.source&&i.source_id===x.source_id);return`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}${x.kind==='serie'&&x.alt?` (${esc(x.alt)})`:''}</div>${tem?'<button class="bt" disabled>Na estante</button>':`<button class="bt" data-a="pega" data-n="${n}">Adicionar</button>`}</div>`}).join('')}</div>`:'<p style="margin-top:18px">Nada com esse nome. Tente o título em inglês ou romaji.</p>';
+    $('#res').innerHTML=l.length?`<div class="res">${l.map((x,n)=>{const tem=itens.find(i=>i.source===x.source&&i.source_id===x.source_id);return`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}${(x.kind==='serie'||x.source==='imdb')&&x.alt?` (${esc(x.alt)})`:''}</div>${tem?'<button class="bt" disabled>Na estante</button>':`<button class="bt" data-a="pega" data-n="${n}">Adicionar</button>`}</div>`}).join('')}</div>`:'<p style="margin-top:18px">Nada com esse nome. Tente o título em inglês ou romaji.</p>';
   }catch(e){if(eu===nb&&$('#res'))$('#res').innerHTML=`<p class="erro">${esc(e)}</p>`}
 }
 /* ---------- ficha ---------- */
@@ -174,8 +242,8 @@ function ficha(i){
   const fa=faltam(i);
   abre(`${cab(novo?'Adicionar na mão':esc(i.title))}<form id="fic" class="ficha k-${i.kind}"><div><button type="button" class="capa edita" id="fcapa" data-a="fimg" aria-label="Trocar imagem">${capa(i)}</button>
   <button type="button" class="bt" data-a="fimg" style="width:100%;margin-top:12px">Trocar imagem</button>
-  ${i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
-  <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}${i.id&&i.mal_id?` · <button type="button" class="lk" data-a="vermal" data-id="${i.id}">Ver no MyAnimeList</button>`:''}</p>
+  ${i.id&&read(i)&&/^https?:/i.test(i.link||'')?`<button type="button" class="bt p" data-a="ler" data-id="${i.id}" style="width:100%;margin-top:8px">Ler no app</button><button type="button" class="bt" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">Abrir no navegador</button>`:i.link?`<button type="button" class="bt p" data-a="ir" data-id="${i.id}" style="width:100%;margin-top:8px">${irPara(i)}</button>`:''}</div>
+  <div><p class="mute" style="margin-bottom:14px">${[KIND[i.kind],i.kind!=='serie'&&i.source!=='imdb'&&i.alt,genres(i).slice(0,4).map(gen).join(', '),j&&i.played>=60&&dur(i.played)+' jogadas',fa?pl(fa,'novo para ver','novos para ver'):'',i.next_at?'Próximo: '+quando(i.next_at):''].filter(Boolean).map(esc).join(' · ')}${i.id&&i.mal_id?` · <button type="button" class="lk" data-a="vermal" data-id="${i.id}">Ver no MyAnimeList</button>`:''}</p>
   <div class="campos">${inp('title','Título','w6','required')}
   ${novo?`<label>Tipo<select name="kind">${Object.entries(KIND).map(([k,t])=>`<option value="${k}" ${k===i.kind?'selected':''}>${t}</option>`).join('')}</select></label>`:''}
   <label>Situação<select name="status">${Object.entries(ST).map(([k,t])=>`<option value="${k}" ${k===i.status?'selected':''}>${t}</option>`).join('')}</select></label>
@@ -214,6 +282,7 @@ async function reduz(file,larg=480){
   c.getContext('2d').drawImage(im,0,0,c.width,c.height);const j=c.toDataURL('image/webp',.86);return j.startsWith('data:image/webp')?j:c.toDataURL('image/png');
 }
 
+function mostraTel(q){const e=$('#telqr');if(e)e.innerHTML=q?`<div class="qr"><div class="qrc">${q.svg}</div><div><p>Aponte a câmera do celular para o código. Depois, no menu do navegador, use <b>Adicionar à tela inicial</b>.</p><p class="mute" style="margin-top:8px">${esc(q.url)}</p><p style="margin-top:8px"><button class="lk" data-a="teltroca">Trocar o código</button> <span class="mute">e desligar os celulares que já entraram</span></p></div></div>`:''}
 /* ---------- listas de fora ---------- */
 async function trouxe(p){const r=await p;await loadItens();aviso(r.novos?`${pl(r.novos,'obra entrou','obras entraram')} na estante.`:r.total?'Tudo dessa lista já estava na estante.':'Essa lista está vazia.')}
 /* arquivo exportado do MyAnimeList (.xml ou .xml.gz) */
@@ -293,7 +362,19 @@ const A={
   async desocultar(){for(const x of await call('hidden_tracks'))await call('hide_track',{id:x.id,hidden:false});render()},
   async deltask(b){await call('del_task',{id:+b.dataset.id});render()},
   async tema(b){conf.tema=b.dataset.v;await call('set_setting',{k:'tema',v:conf.tema});tema();render()},
-  async semfundo(){await call('set_bg',{data:null});fundo=cores=null;if(conf.tema==='img'){conf.tema='';await call('set_setting',{k:'tema',v:''})}tema();render();aviso('Imagem de fundo tirada.')},
+  async bgsel(b){conf.fundosel=b.dataset.v;conf.fundomodo='fixo';conf.tema='img';for(const k of['fundosel','fundomodo','tema'])await call('set_setting',{k,v:conf[k]});await poeFundo();tema();render()},
+  async bgdel(b){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Tirar?';return}await call('del_bg',{key:b.dataset.v});bgk=null;fundo=null;await leFundo();if(!bgl.length&&conf.tema==='img'){conf.tema='';await call('set_setting',{k:'tema',v:''})}tema();render()},
+  url:b=>call('open_url',{url:b.dataset.v}),async copia(b){await navigator.clipboard.writeText(b.dataset.v);aviso('Copiado.')},
+  dk:b=>{dk=b.dataset.v;render()},async recnovo(b){b.disabled=true;b.textContent='Procurando…';await call('recs',{novo:true});render()},
+  async recno(b){await call('rec_no',{id:b.dataset.id});recL=recL.filter(x=>x.source_id!==b.dataset.id);b.closest('[class^=k-]').remove()},
+  async recpega(b){const{por,info,...x}=recL.find(x=>x.source_id===b.dataset.id);b.disabled=true;await call('save_item',{item:{...x,status:'quero'}});await loadItens();render();aviso(`${x.title} entrou na sua fila.`)},
+  async delmeta(b){await call('del_meta',{id:+b.dataset.id});render()},
+  cartao,async cartsalva(){const p=await call('save_png',{name:`retrospectiva-${ano}`,data:cartU});aviso('Salva em '+p)},
+  async cartcopia(){const b=await(await fetch(cartU)).blob();await navigator.clipboard.write([new ClipboardItem({'image/png':b})]);aviso('Copiada. É só colar no Discord.')},
+  malon,async maloff(){await call('mal_desligar');delete conf.mal_nome;render();aviso('Desligado do MyAnimeList.')},
+  async teltroca(){mostraTel(await call('tel',{on:true,trocar:true}));aviso('Código trocado. Os celulares precisam ler de novo.')},
+  sugsim:()=>call('sug_resp',{k:sg.k,sim:true}),sugnao:()=>call('sug_resp',{k:sg.k,sim:false}),
+  ler:b=>call('ler',{id:+b.dataset.id}),
   async auto(){await call('autostart',{on:true});conf.autostart=true;render();aviso('O The Gaming vai abrir junto com o Windows.')},
   async exportar(){const p=await call('export',{name:`the-gaming-${new Date().toLocaleDateString('sv')}.json`});aviso('Cópia salva em '+p)},
   malexp:()=>call('open_url',{url:'https://myanimelist.net/panel.php?go=export'}),
@@ -308,6 +389,8 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='ibus')return buscaImg();
   if(t.id==='iurl')return usaImg(t.u.value.trim());
   if(t.id==='fic')return salvaFicha(t);
+  if(t.id==='nmeta'){await call('add_meta',{tipo:t.t.value,valor:+t.v.value,periodo:t.p.value});return render()}
+  if(t.id==='fmcid')return ligaMal(t);
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
   if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
@@ -317,8 +400,10 @@ document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   else if(t.dataset.t){await call('do_task',{id:+t.dataset.t,done:t.checked?seg():0});await render();$(`[data-t="${t.dataset.t}"]`)?.focus()}
   else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
   else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema()}
-  else if(t.dataset.s){await call('set_setting',{k:t.dataset.s,v:t.value});conf[t.dataset.s]=t.value}
+  else if(t.dataset.s){await call('set_setting',{k:t.dataset.s,v:t.value});conf[t.dataset.s]=t.value;if(t.dataset.s==='fundomodo'){await poeFundo();tema()}}
   else if(t.dataset.app!==undefined){const s=new Set((conf.ignored||'').split('\n').filter(Boolean));t.checked?s.delete(t.dataset.app):s.add(t.dataset.app);conf.ignored=[...s].join('\n');await call('set_setting',{k:'ignored',v:conf.ignored})}
+  else if(t.id==='atalho'){try{await call('atalho',{k:t.value});conf.atalho=t.value}catch(x){t.value=conf.atalho??'Ctrl+Alt+G';throw x}}
+  else if(t.id==='tel'){const on=t.checked;try{const q=await call('tel',{on,trocar:false});conf.tel=on?'1':'0';mostraTel(q)}catch(x){t.checked=!on;throw x}}
   else if(t.id==='forca')await call('set_setting',{k:'forca',v:t.value});
   else if(t.id==='ffundo'&&t.files[0]){const a=t.files[0];t.value='';await usaFundo(a)}
   else if(t.id==='iarq'&&t.files[0])await usaArq(t.files[0]);
@@ -334,6 +419,7 @@ function tema(){
   for(const k of['bg','side','sup','sup2','line','ink','mute','acc','acc-ink'])img?r.style.setProperty('--'+k,cores[k]):r.style.removeProperty('--'+k);
   r.style.colorScheme=img?(cores.claro?'light':'dark'):'';
   const com=fundo&&conf.comfundo!=='0';r.classList.toggle('cf',!!com);$('#fundo').style.backgroundImage=com?`url(${fundo})`:'';
+  call('set_setting',{k:'cores',v:img?JSON.stringify(cores):''}).catch(()=>{});
   r.style.setProperty('--veu',(100-+(conf.forca??55))+'%');
 }
 /* tira da imagem a cor de destaque e o tom do fundo */
@@ -350,15 +436,29 @@ async function tiraCores(url){
     :{bg:b(6),side:b(4),sup:b(11),sup2:b(17),line:b(25),ink:b(94),mute:b(68),acc:ha===null?b(88):f(ha,76,62),'acc-ink':b(5)};
   return{...v,claro};
 }
-async function leFundo(){fundo=await call('get_bg');try{cores=fundo?await tiraCores(fundo):null}catch{fundo=cores=null}}
+let bgl=[],bgk=null;
+/* qual imagem vale agora: a escolhida, uma por dia ou uma por parte do dia */
+function bgAgora(){
+  if(!bgl.length)return null;const k=bgl.map(x=>x.key),m=conf.fundomodo,d=new Date();
+  if(m==='dia')return k[Math.floor((d-new Date(d.getFullYear(),0,0))/864e5)%k.length];
+  if(m==='hora')return k[Math.floor(d.getHours()/6)%k.length];
+  return k.includes(conf.fundosel)?conf.fundosel:k[k.length-1];
+}
+async function leFundo(){bgl=await call('bgs');await poeFundo()}
+async function poeFundo(){
+  const k=bgAgora();if(k===bgk&&(fundo||!k))return false;bgk=k;fundo=k?await call('get_bg',{key:k}):null;
+  try{cores=fundo?await tiraCores(fundo):null}catch{fundo=cores=null}return true;
+}
+setInterval(()=>tenta(async()=>{if(await poeFundo())tema()}),60000);
 async function usaFundo(arq){
-  const u=await reduz(arq,2560);cores=await tiraCores(u);await call('set_bg',{data:u});fundo=u;conf.tema='img';conf.comfundo='1';
-  await call('set_setting',{k:'tema',v:'img'});await call('set_setting',{k:'comfundo',v:'1'});tema();await render();aviso('Tema feito com a sua imagem.');
+  const u=await reduz(arq,2560),mn=await reduz(arq,320);cores=await tiraCores(u);const k=await call('add_bg',{data:u,mini:mn});
+  for(const[x,v]of[['tema','img'],['comfundo','1'],['fundosel',k]]){conf[x]=v;await call('set_setting',{k:x,v})}
+  await leFundo();tema();await render();aviso('Tema feito com a sua imagem.');
 }
 function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===pag?'aria-current="page"':''}>${t}</button>`).join('')}
 async function vai(p){pag=p;f.q='';navega();await render();$('#main').scrollTop=0;$('#main').focus()}
 let nr=0;
-async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
+async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
 function player(){
   const t=tocando,p=$('#player');if(!t){p.innerHTML='';return}
   const ic={prev:'M3 2h2v12H3zM14 2v12L6 8z',next:'M11 2h2v12h-2zM2 2l8 6-8 6z',play:'M3 1l11 7-11 7z',pause:'M3 2h4v12H3zM9 2h4v12H9z'};
@@ -372,9 +472,12 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   await L('now',e=>agora(e.payload));
   await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select'))return;await render()}));
   await L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
+  await L('sug',e=>{sg=e.payload;faixaSug()});
+  await L('marquei',e=>{const m=e.payload;aviso(m.kind==='filme'?`${m.title}: visto.`:`${m.title}: marquei ${LER.includes(m.kind)?'o cap.':'o ep.'} ${n1(m.num)}.`)});
+  await L('ficha',e=>{const i=item(e.payload);if(i)ficha(i)});
   await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
-  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state')});
-  navega();await tenta(render);faixaUp();
+  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state');sg=await call('sug')});
+  navega();await tenta(render);faixaUp();faixaSug();
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
   call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});
 })();

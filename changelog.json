@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.4.0",
+    "data": "2026-12-22",
+    "titulo": "Marca sozinho, leitor, celular, busca rápida e muito mais",
+    "itens": [
+      {"tipo": "novo", "texto": "O app percebe o que você está vendo na Crunchyroll ou lendo no navegador e pergunta se quer marcar. Dá para deixar marcando sozinho, em Ajustes."},
+      {"tipo": "novo", "texto": "Ler no app: abre o site do mangá ou manhua sem pop-up, rola a página sozinho e salva o capítulo."},
+      {"tipo": "novo", "texto": "Busca rápida com Ctrl+Alt+G, por cima de qualquer programa: abre uma obra, um jogo ou marca mais um."},
+      {"tipo": "novo", "texto": "Estante no celular pelo Wi-Fi de casa: leia o QR code em Ajustes."},
+      {"tipo": "novo", "texto": "Página Descobrir: sugestões a partir das suas notas, jogos de graça da Epic e promoções do que está na sua fila."},
+      {"tipo": "novo", "texto": "Metas por semana ou mês, limite de horas de jogo, sequência de dias e conquistas."},
+      {"tipo": "novo", "texto": "Retrospectiva em imagem, para salvar ou colar no Discord."},
+      {"tipo": "novo", "texto": "Seu progresso pode ir para o MyAnimeList. Ligue em Ajustes."},
+      {"tipo": "novo", "texto": "Busca de filmes de cinema, e as horas que você já tinha nos jogos da Steam."},
+      {"tipo": "melhoria", "texto": "Até 12 imagens de tema, com troca por dia ou por parte do dia."}
+    ]
+  },
+  {
     "versao": "0.3.0",
     "data": "2026-12-22",
     "titulo": "MyAnimeList, Crunchyroll, Epic Games, Battle.net e tema com a sua imagem",

@@ -73,12 +73,12 @@ const glifo=(k,c='')=>`<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">
 function capa(i){return`<span class="nome">${esc(i.title)}</span>${i.icon?`<img class="icone" src="${esc(i.icon)}" alt="">`:glifo(i.kind,'glifo')}${i.cover?`<img src="${esc(i.cover)}" alt="" loading="lazy" data-img>`:''}`}
 /* quadradinho das listas; com `ed`, clicar troca a imagem */
 function mini(x,k='musica',ed=''){
-  const im=x.cover?`<img src="${esc(x.cover)}" alt="" loading="lazy">`:'',sem=`<span class="semimg">${glifo(k)}</span>`;
+  const im=x.cover?`<img src="${esc(x.cover)}" alt="" loading="lazy" data-k="${k}">`:'',sem=`<span class="semimg">${glifo(k)}</span>`;
   return ed?`<button class="im" data-a="img" ${ed} aria-label="Trocar imagem">${im||sem}</button>`:`<span class="im" style="pointer-events:none">${im||sem}</span>`;
 }
 document.addEventListener('load',e=>{const t=e.target;if(t.matches?.('[data-img]')&&t.naturalWidth>t.naturalHeight*.95)t.classList.add('largo')},true);
 /* capa que nao carrega some e deixa o titulo no lugar */
-document.addEventListener('error',e=>{const t=e.target;if(!t.matches?.('img'))return;const b=t.closest('.im');if(b)b.innerHTML=`<span class="semimg">${glifo('musica')}</span>`;else if(t.closest('.imgs'))t.closest('button').remove();else t.remove()},true);
+document.addEventListener('error',e=>{const t=e.target;if(!t.matches?.('img'))return;const b=t.closest('.im');if(b)b.innerHTML=`<span class="semimg">${glifo(t.dataset.k)}</span>`;else if(t.closest('.imgs'))t.closest('button').remove();else t.remove()},true);
 let avT;const AV=$('#avisos');
 const topo=()=>$('#dlg2').open?$('#dlg2'):$('#dlg').open?$('#dlg'):document.body;
 for(const d of['#dlg','#dlg2'])$(d).addEventListener('close',()=>topo().append(AV));
