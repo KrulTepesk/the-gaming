@@ -1,34 +1,42 @@
 {
-  "versao": "0.2.0",
-  "titulo": "Nome novo, atualização pelo app e imagens em tudo",
+  "versao": "0.3.0",
+  "titulo": "MyAnimeList, Crunchyroll, Epic Games, Battle.net e tema com a sua imagem",
   "itens": [
     {
-      "tipo": "aviso",
-      "texto": "O app agora se chama The Gaming. A estante, as músicas e as horas que você já tinha na Toca vêm junto."
+      "tipo": "novo",
+      "texto": "Faça um tema com qualquer imagem: ela vira o fundo e as cores do app saem dela. Fica em Ajustes, Aparência."
     },
     {
       "tipo": "novo",
-      "texto": "O app procura versão nova a cada 5 minutos e mostra o botão Atualizar agora. Ela baixa, confere, troca e reabre sozinha, sem mexer nos seus dados."
+      "texto": "Traga sua lista de animes e mangás do MyAnimeList pelo nome de usuário, em Ajustes: situação, episódio ou capítulo em que parou e nota."
     },
     {
       "tipo": "novo",
-      "texto": "Capas e fotos entram sozinhas em jogos, músicas, álbuns e artistas quando o nome bate."
+      "texto": "Lista privada também dá: exporte no site e escolha o arquivo no app."
     },
     {
       "tipo": "novo",
-      "texto": "Dá para trocar qualquer imagem: buscar na internet, escolher do computador, colar com Ctrl+V ou usar um endereço."
+      "texto": "A ficha de cada anime e mangá tem o botão Ver no MyAnimeList."
     },
     {
       "tipo": "novo",
-      "texto": "O ícone do jogo é pego do próprio programa quando ele abre."
+      "texto": "Animes que estão na Crunchyroll já vêm com o botão Assistir na Crunchyroll."
+    },
+    {
+      "tipo": "novo",
+      "texto": "O app acha os jogos instalados pela Epic Games, Battle.net e Steam: adicione todos de uma vez e abra direto por aqui."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Horas dos jogos da Steam contam sozinhas, sem escolher o programa."
     },
     {
       "tipo": "correcao",
-      "texto": "Capas de jogos novos da Steam que não apareciam."
+      "texto": "Obras importadas como completas não contam mais como terminadas neste ano na Retrospectiva. Quem já trouxe do AniList pode trazer de novo para acertar as datas."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.2.0/TheGaming.exe",
-    "sha256": "0898fba86e32325b4f151085150cac59bf584355b244070a76cb15da21bf7835"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.3.0/TheGaming.exe",
+    "sha256": "ac248f386296335cebe57730af160e9953b353711b2262b7a89d89513abd3e0f"
   }
 }
