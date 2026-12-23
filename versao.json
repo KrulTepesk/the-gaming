@@ -1,22 +1,34 @@
 {
-  "versao": "0.5.0",
-  "titulo": "Agora é Tsuzuku",
+  "versao": "0.6.0",
+  "titulo": "Player de vídeo, clipes e o que você tem baixado",
   "itens": [
     {
-      "tipo": "aviso",
-      "texto": "O app mudou de nome para Tsuzuku (つづく, o continua… do fim do episódio). Na primeira vez ele fecha e reabre sozinho para trocar os atalhos. Sua estante, músicas e ajustes continuam iguais."
+      "tipo": "novo",
+      "texto": "Aba Clipes: os clipes do NVIDIA App e do Discord, separados por jogo. Se você salva em outra pasta, escolha em Pastas."
     },
     {
       "tipo": "novo",
-      "texto": "Ícone novo, também na página do celular."
+      "texto": "Player de vídeo no app: troca legenda e dublagem, abre arquivos de legenda e de áudio, acerta atraso e tamanho, pula a abertura e volta de onde você parou. Na primeira vez ele baixa 44 MB."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Anime, série e filme baixados: escolha a pasta ou o arquivo na ficha e assista pelo app. O episódio é marcado sozinho no fim."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Mangá, manhua e manhwa baixados: abra pastas de imagens, .cbz e .zip no leitor do app."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "A Estante virou cinco abas: Animes, Séries, Filmes, Mangás e Jogos. Cada uma lembra o filtro que você deixou."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.5.0/Tsuzuku.exe",
-    "sha256": "c390c5ee7f69d9c07d662f420bd6b4245dfa1f58ab6b8806dae1e16c83bd418e"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.0/Tsuzuku.exe",
+    "sha256": "821c15765f3d982d3cb1b3d214b6375a55fddef8ca5a95d543631fba173a9e2f"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.5.0/Tsuzuku-Instalador.exe",
-    "sha256": "9da1087b8fe11e3a1205314d9749934f0b7b001a4e1b28da2628b115370c652f"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.6.0/Tsuzuku-Instalador.exe",
+    "sha256": "aa1de0134eccaf3f3e17e6036837029ef4d0c19d750b9819c5e4c95eb52b1b8e"
   }
 }
