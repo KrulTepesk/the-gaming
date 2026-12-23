@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force $ani, $lol, $dis, prints | Out-Null
 "1`n00:00:00,000 --> 00:00:40,000`nLegenda de teste: ação, coração`n" | Set-Content "$t\l.srt" -Encoding utf8
 foreach ($n in '01', '02') { ffmpeg -v error -y -f lavfi -i 'color=c=0x2060C0:s=1280x720:r=30:d=30' -f lavfi -i 'sine=330:d=30' -f lavfi -i 'sine=660:d=30' -i "$t\l.srt" -map 0 -map 1 -map 2 -map 3 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -c:s srt -metadata:s:a:0 language=jpn -metadata:s:a:1 language=por -metadata:s:s:0 language=por "$ani\[Fan] Yamato - $n.mkv" }
 ffmpeg -v error -y -f lavfi -i 'testsrc2=s=1280x720:r=30:d=9' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$lol\League of Legends 2026.12.20 - 21.33.10.05.DVR.mp4"
-ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$dis\League_of_Legends_2026-12-22_10-11-12.mp4"
+ffmpeg -v error -y -f lavfi -i 'smptebars=s=1280x720:r=30:d=5' -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$dis\League of Legends_26296f44-1135-465d-bc9b-eeb779f1f534.mp4"
 if ((Get-ChildItem $t -Recurse -File).Count -lt 5) { throw 'nao criou os videos' }
 
 $aviso = Join-Path $env:RUNNER_TEMP 'vid.json'; $env:TG_AUTOTESTE = $aviso; $env:TG_DIR = Join-Path $env:RUNNER_TEMP 'dados-vid'

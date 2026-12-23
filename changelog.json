@@ -1,5 +1,14 @@
 [
   {
+    "versao": "0.6.1",
+    "data": "2026-12-23",
+    "titulo": "Clipes do Discord juntos por jogo",
+    "itens": [
+      {"tipo": "correcao", "texto": "Cada clipe do Discord virava um jogo separado, por causa do código no nome do arquivo. Agora ficam todos na sessão do jogo certo."},
+      {"tipo": "melhoria", "texto": "A data do clipe é a de quando ele foi gravado, mesmo se você copiou o arquivo para outra pasta."}
+    ]
+  },
+  {
     "versao": "0.6.0",
     "data": "2026-12-23",
     "titulo": "Player de vídeo, clipes e o que você tem baixado",

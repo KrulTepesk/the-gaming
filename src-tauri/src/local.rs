@@ -204,6 +204,8 @@ pub fn fontes(c: &Connection, videos: Option<PathBuf>) -> Vec<Value> {
 
 /// Nome do jogo tirado do arquivo: "Aion 2 2026.12.20 - 21.33.10.05.DVR" -> "Aion 2".
 fn jogo_do_nome(n: &str) -> String {
+    // o Discord poe um codigo unico no fim: "League of Legends_26296f44-1135-465d-bc9b-eeb779f1f534"
+    let n = &*re(r"(?i)[ _.-]*(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{20,}).*$").replace(n, "");
     let s = re(r"(?i)[ _.-]*(?:\d{4}[-._]\d{2}[-._]\d{2}.*|\d{2}[-._]\d{2}[-._]\d{4}.*|\d{8,}.*|\.DVR)$").replace(n, "").replace('_', " ");
     s.trim_matches([' ', '-', '.']).to_string()
 }
@@ -223,8 +225,9 @@ pub fn clipes(fs: &[Value], videos: Option<PathBuf>) -> Vec<Value> {
             }
             let sub = p.strip_prefix(&raiz).ok().and_then(|r| (r.components().count() > 1).then(|| r.components().next().unwrap().as_os_str().to_string_lossy().to_string()));
             let stem = p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
-            let ts = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-            out.push(json!({"path": p.display().to_string(), "nome": stem, "jogo": sub.unwrap_or_else(|| jogo_do_nome(&stem)), "fonte": f["id"], "ts": ts, "tam": m.len()}));
+            // copiar muda a data de criacao e editar muda a de alteracao: a mais antiga e a do clipe
+            let ts = [m.modified(), m.created()].into_iter().flatten().filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).filter(|t| *t > 946_684_800).min().unwrap_or(0);
+            out.push(json!({"path": p.display().to_string(), "nome": stem, "jogo": sub.map(|s| jogo_do_nome(&s)).filter(|s| !s.is_empty()).unwrap_or_else(|| jogo_do_nome(&stem)), "fonte": f["id"], "ts": ts, "tam": m.len()}));
         });
     }
     out.sort_by_key(|x| std::cmp::Reverse(x["ts"].as_u64()));
@@ -381,7 +384,8 @@ mod tests {
     }
     #[test]
     fn nomes_de_clipe() {
-        for (a, b) in [("Aion 2 2026.12.20 - 21.33.10.05.DVR", "Aion 2"), ("League of Legends 2026.01.02 - 03.04.05.06.DVR", "League of Legends"), ("Neverness_To_Everness_2026-12-01_10-20-30", "Neverness To Everness")] {
+        for (a, b) in [("Aion 2 2026.12.20 - 21.33.10.05.DVR", "Aion 2"), ("League of Legends 2026.01.02 - 03.04.05.06.DVR", "League of Legends"), ("Neverness_To_Everness_2026-12-01_10-20-30", "Neverness To Everness"),
+            ("League of Legends_26296f44-1135-465d-bc9b-eeb779f1f534", "League of Legends"), ("League of Legends 4570f312-fdd9-4da0-93d4-2c38b6b2775a (1)", "League of Legends"), ("eaebac2c-3a44-4fb6-817c-e83c6c79ff45", ""), ("Counter-Strike 2", "Counter-Strike 2")] {
             assert_eq!(jogo_do_nome(a), b);
         }
     }
