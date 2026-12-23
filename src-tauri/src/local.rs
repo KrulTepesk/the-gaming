@@ -288,7 +288,7 @@ pub fn miniatura(dir: &Path, path: &str, mpv: Option<PathBuf>) -> Value {
         cmd.args(["--no-config", "--load-scripts=no", "--ytdl=no", "--ao=null", "--no-sub", "--frames=1", "--start=10%", "--vo=image", "--vo-image-format=jpg", "--vf=scale=480:-2", "--really-quiet"]).arg(format!("--vo-image-outdir={}", t.display())).arg("--").arg(path);
         crate::player::sem_janela(&mut cmd);
         if let Ok(mut f) = cmd.spawn() {
-            for _ in 0..80 {
+            for _ in 0..250 {
                 if matches!(f.try_wait(), Ok(Some(_)) | Err(_)) {
                     break;
                 }
