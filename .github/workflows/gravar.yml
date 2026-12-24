@@ -1,0 +1,23 @@
+# Prova rapida do gravador, sem compilar o app inteiro.
+name: Gravar
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  prova:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            prova/target
+          key: prova-${{ hashFiles('prova/Cargo.toml') }}
+      - run: cargo build --release
+        working-directory: prova
+      - name: Placa de som de mentira
+        uses: LABSN/sound-ci-helpers@v1
+        continue-on-error: true
+      - run: ./.github/gravar.ps1
