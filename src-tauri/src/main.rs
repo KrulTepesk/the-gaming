@@ -2190,6 +2190,19 @@ fn main() {
             std::thread::spawn(move || adianta_minis(h2, a2));
             let (h2, a2) = (h.clone(), a.clone());
             std::thread::spawn(move || discord::roda(h2, a2));
+            // teste automatico: conta os quadros do jogo de mentira
+            if let (Ok(p), Ok(_)) = (std::env::var("TG_TESTA_FPS"), std::env::var("TG_AUTOTESTE")) {
+                let (h, a) = (h.clone(), a.clone());
+                std::thread::spawn(move || {
+                    while !std::path::Path::new(&p).exists() {
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    let _ = std::fs::write(a.dir.join("detalhes.json"), clipador::detalhes().to_string());
+                    if let Err(e) = clipador::testa_fps(h, a.clone()) {
+                        let _ = std::fs::write(a.dir.join("fps.json"), e);
+                    }
+                });
+            }
             // teste automatico: corta de dentro do app, onde nao existe console
             if let (Ok(p), Ok(_)) = (std::env::var("TG_TESTA_CORTE"), std::env::var("TG_AUTOTESTE")) {
                 let (h, a) = (h.clone(), a.clone());

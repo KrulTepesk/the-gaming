@@ -21,3 +21,22 @@ jobs:
         uses: LABSN/sound-ci-helpers@v1
         continue-on-error: true
       - run: ./.github/gravar.ps1
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env: {TG_VERSAO: 0.12.0}
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: windows-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: windows-
+      - run: |
+          cd prova; cargo build --release; if ($LASTEXITCODE) { exit 1 }; cd ../src-tauri
+          cargo build --release; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target/release/tsuzuku.exe ../Tsuzuku.exe
+      - run: ./.github/clipes.ps1

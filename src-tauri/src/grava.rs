@@ -283,6 +283,7 @@ mod imp {
     pub fn calmo() {}
     pub fn janela_steam() -> Option<Alvo> { janela(&[]) }
 }
+#[allow(unused_imports)] // a prova do gravador usa
 pub use imp::aac;
 pub use imp::{agora, calmo, janela, janela_steam, toca};
 

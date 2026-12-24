@@ -346,7 +346,8 @@ unsafe fn aac_(s: &[i16]) -> Result<(Vec<u8>, Vec<Vec<u8>>, u32)> {
     m.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0)?;
     m.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0)?;
     tira(&mut out)?;
-    Ok((asc, out, 1024))
+    // medido: o codificador do Windows ja entrega no tempo certo, sem sobra no comeco
+    Ok((asc, out, 0))
 }
 
 unsafe fn amostra(d: &[u8]) -> Result<IMFSample> {

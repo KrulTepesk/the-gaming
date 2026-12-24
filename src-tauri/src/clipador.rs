@@ -292,7 +292,8 @@ fn guarda(app: &AppHandle, a: &App, st: Arc<Estado>, l: Lance, jogo: String, tip
 fn salva(app: &AppHandle, a: &App, st: &Estado, l: &Lance, jogo: &str, tipo: &str) -> R<Option<Value>> {
     let ini = st.video.lock().unwrap().front().map(|x| x.t).unwrap_or(i64::MAX);
     if l.ate - SEG * 2 < ini {
-        return Ok(None); // aconteceu antes de comecar a gravar
+        // aconteceu antes de comecar a gravar
+        return if tipo == "manual" { Err("A gravação acabou de começar. Tente de novo em alguns segundos.".into()) } else { Ok(None) };
     }
     let quando: String = a.db.lock().unwrap().query_row("SELECT strftime('%Y.%m.%d - %H.%M.%S','now','localtime')", [], |r| r.get(0)).map_err(|e| e.to_string())?;
     let nj = corte::limpo(jogo);
@@ -323,6 +324,9 @@ pub fn testa_fps(app: AppHandle, a: App) -> R<()> {
         TESTANDO.store(false, SeqCst);
         if let Ok(v) = &r {
             let _ = db::set_setting(&a.db.lock().unwrap(), "g_fps", &v.to_string());
+        }
+        if std::env::var("TG_AUTOTESTE").is_ok() {
+            let _ = std::fs::write(a.dir.join("fps.json"), format!("{r:?}"));
         }
         grava::toca(r.is_ok());
         let _ = app.emit("fps", match r { Ok(v) => v, Err(e) => json!({"erro": e}) });
