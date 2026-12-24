@@ -441,6 +441,9 @@ unsafe fn d3d(hwnd: HWND) -> R<D3d> {
 
 struct Cod {
     m: IMFTransform,
+    api: Option<ICodecAPI>,
+    /// Quando saiu o ultimo quadro-chave.
+    chave: i64,
     ev: Option<IMFMediaEventGenerator>,
     ids: (u32, u32),
     pede: u32,
@@ -480,7 +483,10 @@ impl Cod {
         }
         let (mut i, mut o) = ([0u32], [0u32]);
         let ids = if m.GetStreamIDs(&mut i, &mut o).is_ok() { (i[0], o[0]) } else { (0, 0) };
-        if let Ok(api) = m.cast::<ICodecAPI>() {
+        let api = m.cast::<ICodecAPI>().ok();
+        // uns codificadores leem as escolhas antes do formato, outros so depois: manda nas duas horas
+        let escolhas = || {
+            let Some(api) = &api else { return };
             let n = |g: &GUID, v: u32| { let _ = api.SetValue(g, &VARIANT::from(v)); };
             n(&CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32);
             n(&CODECAPI_AVEncCommonMeanBitRate, c.mbps * 1_000_000);
@@ -488,7 +494,8 @@ impl Cod {
             n(&CODECAPI_AVEncMPVGOPSize, c.fps);
             n(&CODECAPI_AVEncMPVDefaultBPictureCount, 0);
             let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
-        }
+        };
+        escolhas();
         let o = tipo_video(&MFVideoFormat_H264, w, h, c.fps)?;
         o.SetUINT32(&MF_MT_AVG_BITRATE, c.mbps * 1_000_000)?;
         o.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High.0 as u32)?;
@@ -497,6 +504,7 @@ impl Cod {
             m.SetOutputType(ids.1, &o, 0)?;
         }
         m.SetInputType(ids.0, &tipo_video(&MFVideoFormat_NV12, w, h, c.fps)?, 0)?;
+        escolhas();
         let inf = m.GetOutputStreamInfo(ids.1)?;
         let proprio = inf.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0) as u32 != 0;
         let _ = m.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
@@ -505,10 +513,10 @@ impl Cod {
         let mut n = [0u16; 128];
         let mut k = 0;
         let _ = a.GetString(&MFT_FRIENDLY_NAME_Attribute, &mut n, Some(&mut k));
-        Ok(Cod { ev: if asin { Some(m.cast()?) } else { None }, m, ids, pede: 0, da: (!proprio).then_some(inf.cbSize.max(w * h * 2)), t0: 0, nome: String::from_utf16_lossy(&n[..k as usize]) })
+        Ok(Cod { api, chave: 0, ev: if asin { Some(m.cast()?) } else { None }, m, ids, pede: 0, da: (!proprio).then_some(inf.cbSize.max(w * h * 2)), t0: 0, nome: String::from_utf16_lossy(&n[..k as usize]) })
     }
 
-    unsafe fn sai(&self, st: &Estado, c: &Cfg) -> Result<bool> {
+    unsafe fn sai(&mut self, st: &Estado, c: &Cfg) -> Result<bool> {
         let r = saida(&self.m, self.ids.1, self.da);
         if r.as_ref().is_err_and(|e| e.code() == MF_E_TRANSFORM_STREAM_CHANGE) {
             let t = self.m.GetOutputAvailableType(self.ids.1, 0)?;
@@ -529,7 +537,11 @@ impl Cod {
             }
         }
         let chave = s.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) != 0 || mp4::tem_idr(&d);
-        st.poe_quadro(Quadro { t: s.GetSampleTime()? + self.t0, dados: Arc::new(d), chave }, c.guarda);
+        let t = s.GetSampleTime()? + self.t0;
+        if chave {
+            self.chave = t;
+        }
+        st.poe_quadro(Quadro { t, dados: Arc::new(d), chave }, c.guarda);
         Ok(true)
     }
 
@@ -552,6 +564,13 @@ impl Cod {
     unsafe fn entra(&mut self, s: &IMFSample, t: i64, dur: i64) -> Result<()> {
         if self.t0 == 0 {
             self.t0 = t;
+            self.chave = t;
+        }
+        // o clipe so pode comecar num quadro-chave: se o codificador nao mandar um por segundo, pede
+        if t - self.chave > SEG * 3 / 2 {
+            if let Some(a) = &self.api {
+                let _ = a.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32));
+            }
         }
         s.SetSampleTime(t - self.t0)?;
         s.SetSampleDuration(dur)?;
@@ -861,6 +880,7 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
 
     let per = SEG / cfg.fps as i64;
     let mut prox = agora();
+    let mut vivo = std::time::Instant::now();
     let (mut copia, mut nv) = (None, vec![]);
     let (mut conferido, mut torto) = (false, false);
     let (mut olha, mut erros, mut comecou) = (0u32, 0u32, None::<std::time::Instant>);
@@ -883,6 +903,20 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
                 let _ = Direct3D11CaptureFrame::Close(&v);
             }
             st.novos.fetch_add(1, SeqCst);
+        }
+        // pelo monitor, so vale com o jogo na frente: o resto da tela nao e gravado
+        if monitor && novo.is_some() && !na_frente(alvo) {
+            novo = None;
+        }
+        if novo.is_some() {
+            vivo = std::time::Instant::now();
+        } else if !monitor && vivo.elapsed() > Duration::from_secs(8) && na_frente(alvo) {
+            // o jogo esta na frente mas a imagem congelou: tela cheia exclusiva
+            vivo = std::time::Instant::now();
+            if let Ok(t) = captura(&wd, hwnd, true, cfg.fps) {
+                (tela, monitor) = (t, true);
+                st.passo("a janela parou de mandar imagem: gravando pelo monitor");
+            }
         }
         if let Some(n) = novo {
             if let Some(v) = ult.replace(n) {

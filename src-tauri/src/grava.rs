@@ -156,6 +156,11 @@ impl Estado {
             return;
         }
         v.push_back(q);
+        // sem quadro-chave novo, a fila cresceria para sempre
+        if v[0].t < lim - 60 * SEG {
+            v.clear();
+            return;
+        }
         // o primeiro da fila e sempre um quadro-chave
         while let Some(p) = v.iter().skip(1).position(|x| x.chave).map(|x| x + 1).filter(|p| v[*p].t <= lim) {
             v.drain(..p);
@@ -323,5 +328,10 @@ mod tests {
         }
         let v = e.video.lock().unwrap();
         assert!(v[0].chave && v[0].t == 5 * SEG && v.len() == 300);
+        drop(v);
+        for i in 600..60_000i64 {
+            e.poe_quadro(Quadro { dados: Arc::new(vec![0]), t: i * SEG / 60, chave: false }, 4);
+        }
+        assert!(e.video.lock().unwrap().len() < 4_000, "sem quadro-chave, nao cresce sem parar");
     }
 }
