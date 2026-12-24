@@ -689,6 +689,44 @@ unsafe fn textura(f: &Direct3D11CaptureFrame) -> Result<ID3D11Texture2D> {
     f.Surface()?.cast::<IDirect3DDxgiInterfaceAccess>()?.GetInterface()
 }
 
+/// Le uma imagem da placa: (dados, bytes por linha).
+unsafe fn le(d: &D3d, t: &ID3D11Texture2D, camada: u32) -> Result<(Vec<u8>, usize)> {
+    let mut x = D3D11_TEXTURE2D_DESC::default();
+    t.GetDesc(&mut x);
+    let mut c = None;
+    d.dev.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, MiscFlags: 0, MipLevels: 1, ArraySize: 1, ..x }, None, Some(&mut c))?;
+    let c = c.ok_or(Error::from(E_FAIL))?;
+    d.ctx.CopySubresourceRegion(&c, 0, 0, 0, 0, t, camada * x.MipLevels, None);
+    let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+    d.ctx.Map(&c, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
+    let v = std::slice::from_raw_parts(m.pData as *const u8, m.RowPitch as usize * x.Height as usize).to_vec();
+    d.ctx.Unmap(&c, 0);
+    Ok((v, m.RowPitch as usize))
+}
+
+/// A imagem convertida pela placa e a mesma do jogo? Compara a luz em varios pontos.
+unsafe fn confere(d: &D3d, de: (&ID3D11Texture2D, (u32, u32)), para: (&ID3D11Texture2D, u32, (u32, u32))) -> Result<f64> {
+    let ((a, pa), (b, pb)) = (le(d, de.0, 0)?, le(d, para.0, para.1)?);
+    let r = encaixa(de.1, para.2);
+    let (rw, rh) = ((r.right - r.left) as usize, (r.bottom - r.top) as usize);
+    let mut soma = 0.0;
+    for gy in 0..12usize {
+        for gx in 0..16usize {
+            // media de um quadradinho de 8 pontos, para o tamanho diferente nao atrapalhar
+            let (mut x, mut y) = (0.0, 0.0);
+            for k in 0..64usize {
+                let (fx, fy) = ((gx * 8 + k % 8) as f64 / 128.0 + 0.003, (gy * 8 + k / 8) as f64 / 96.0 + 0.004);
+                let i = (fy * de.1 .1 as f64) as usize * pa + (fx * de.1 .0 as f64) as usize * 4;
+                let p = a.get(i..i + 3).ok_or(Error::from(E_FAIL))?;
+                x += 16.0 + (47.0 * p[2] as f64 + 157.0 * p[1] as f64 + 16.0 * p[0] as f64) / 256.0;
+                y += *b.get((r.top as usize + (fy * rh as f64) as usize) * pb + r.left as usize + (fx * rw as f64) as usize).ok_or(Error::from(E_FAIL))? as f64;
+            }
+            soma += (x - y).abs() / 64.0;
+        }
+    }
+    Ok(soma / 192.0)
+}
+
 struct Tela {
     pool: Direct3D11CaptureFramePool,
     ses: GraphicsCaptureSession,
@@ -823,6 +861,7 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
     let per = SEG / cfg.fps as i64;
     let mut prox = agora();
     let (mut copia, mut nv) = (None, vec![]);
+    let (mut conferido, mut torto) = (false, false);
     let (mut olha, mut erros, mut comecou) = (0u32, 0u32, None::<std::time::Instant>);
     while !st.para.load(SeqCst) {
         prox += per;
@@ -886,6 +925,15 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
                 b.GetResource(&ID3D11Texture2D::IID, &mut p)?;
                 let t = ID3D11Texture2D::from_raw(p);
                 conv.as_ref().unwrap().passa(&tex, &t, b.GetSubresourceIndex()?)?;
+                if !conferido {
+                    conferido = true;
+                    let e = confere(&d, (&tex, de), (&t, b.GetSubresourceIndex()?, tam))?;
+                    st.passo(&format!("diferença da conversão na placa: {e:.1}"));
+                    if e > 14.0 {
+                        torto = true;
+                        return Err(Error::from(E_FAIL));
+                    }
+                }
                 let b = x.GetBufferByIndex(0)?;
                 b.SetCurrentLength(b.GetMaxLength()?)?;
                 x
@@ -895,6 +943,13 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
             };
             cod.entra(&x, prox, per)
         })();
+        if torto {
+            if placa {
+                return Err("A placa de vídeo entregou a imagem errada.".into());
+            }
+            (aloc, torto) = (None, false);
+            continue;
+        }
         match r {
             Ok(()) => erros = 0,
             Err(e) => {

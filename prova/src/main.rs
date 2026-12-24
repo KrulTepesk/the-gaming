@@ -13,6 +13,19 @@ fn main() {}
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a.get(1).map(|x| x.as_str()) {
+        Some("aac") => {
+            // silencio, e um tom que comeca exatamente em 1 s: mostra quantas amostras o codificador poe na frente
+            let s: Vec<i16> = (0..96_000i32).flat_map(|i| { let v = if i < 48_000 { 0 } else { (((i - 48_000) as f32 * 0.13).cos() * 12_000.0) as i16 }; [v, v] }).collect();
+            let (asc, p, pula) = grava::aac(&s).unwrap();
+            println!("asc {asc:02x?} pacotes {} pula {pula}", p.len());
+            let mut b = vec![];
+            for x in p {
+                let n = x.len() + 7;
+                b.extend([0xff, 0xf1, 0x4c, 0x80 | (n >> 11) as u8, (n >> 3) as u8, ((n << 5) as u8 & 0xe0) | 0x1f, 0xfc]);
+                b.extend(x);
+            }
+            std::fs::write(&a[2], b).unwrap();
+        }
         Some("grava") => gravar(&a[2], a[3].parse().unwrap(), &a[4], a.get(5).is_some_and(|x| x == "cpu")),
         x => unsafe { jogo(x.and_then(|_| a.get(2)).and_then(|x| x.parse().ok()).unwrap_or(60)).unwrap() },
     }

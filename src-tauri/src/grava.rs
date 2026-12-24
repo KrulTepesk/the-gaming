@@ -1,5 +1,6 @@
 //! Grava o jogo o tempo todo na memoria, para poder guardar o que acabou de acontecer.
 //! Usa a captura do proprio Windows: nada entra no jogo e nada le a memoria dele.
+#![cfg_attr(not(windows), allow(dead_code))]
 use crate::mp4::{self, Quadro, Som};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -205,6 +206,7 @@ impl Drop for Gravador {
 pub fn salva(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, String> {
     #[cfg(not(windows))]
     if let Ok(f) = std::env::var("TG_GRAVA") {
+        let _ = path.parent().map(std::fs::create_dir_all);
         std::fs::copy(f, path).map_err(|e| e.to_string())?;
         return Ok(Salvo { seg: (ate - de) as f64 / SEG as f64, faixas: vec!["Tudo", "Jogo"] });
     }
@@ -281,6 +283,7 @@ mod imp {
     pub fn calmo() {}
     pub fn janela_steam() -> Option<Alvo> { janela(&[]) }
 }
+pub use imp::aac;
 pub use imp::{agora, calmo, janela, janela_steam, toca};
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Monta o arquivo MP4 do clipe: um video H.264 e varias faixas de som AAC.
 //! O indice vai no comeco do arquivo, para o Discord e o navegador tocarem sem baixar tudo.
+#![cfg_attr(not(windows), allow(dead_code))]
 use std::io::{self, Write};
 
 pub struct Quadro {
