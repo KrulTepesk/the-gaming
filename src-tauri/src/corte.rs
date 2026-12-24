@@ -580,7 +580,7 @@ pub fn para(app: &AppHandle) {
 }
 
 /// Onde ficam os cortes: Videos/Tsuzuku, ou a pasta que a pessoa escolheu.
-fn pasta(app: &AppHandle, a: &App) -> PathBuf {
+pub fn pasta(app: &AppHandle, a: &App) -> PathBuf {
     let c = a.db.lock().unwrap();
     db::setting(&c, "clip_tsuzuku").filter(|x| !x.is_empty()).map(PathBuf::from).unwrap_or_else(|| crate::videos_dir(app).unwrap_or(a.dir.clone()).join("Tsuzuku"))
 }

@@ -133,9 +133,18 @@ pub struct Estado {
     pub bytes: AtomicU64,
     pub ultimo: AtomicI64,
     pub desligados: AtomicU32,
+    /// O que foi acontecendo, para entender um problema depois.
+    pub passos: Mutex<Vec<String>>,
 }
 
 impl Estado {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn passo(&self, t: &str) {
+        let mut v = self.passos.lock().unwrap();
+        if v.len() < 40 {
+            v.push(t.to_string());
+        }
+    }
     pub fn poe_quadro(&self, q: Quadro, guarda: i64) {
         self.quadros.fetch_add(1, SeqCst);
         self.bytes.fetch_add(q.dados.len() as u64, SeqCst);
@@ -155,7 +164,6 @@ impl Estado {
 
 pub struct Gravador {
     pub alvo: Alvo,
-    pub cfg: Cfg,
     pub st: Arc<Estado>,
     fios: Vec<std::thread::JoinHandle<()>>,
 }
@@ -170,7 +178,7 @@ impl Gravador {
     pub fn liga(alvo: Alvo, cfg: Cfg) -> Gravador {
         let st: Arc<Estado> = Default::default();
         let fios = imp::fios(alvo, &cfg, &st);
-        Gravador { alvo, cfg, st, fios }
+        Gravador { alvo, st, fios }
     }
     /// De quando ate quando da para salvar agora.
     pub fn tem(&self) -> Option<(i64, i64)> {
@@ -269,10 +277,11 @@ mod imp {
     pub fn aac(_: &[i16]) -> Result<(Vec<u8>, Vec<Vec<u8>>, u32), String> { Err("Só no Windows.".into()) }
     pub fn agora() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 / 100 }
     pub fn janela(_: &[String]) -> Option<Alvo> { std::env::var("TG_GRAVA").ok().map(|_| Alvo { pid: 1, hwnd: 1 }) }
-    pub fn na_frente(_: Alvo) -> bool { true }
     pub fn toca(_: bool) {}
+    pub fn calmo() {}
+    pub fn janela_steam() -> Option<Alvo> { janela(&[]) }
 }
-pub use imp::{agora, janela, na_frente, toca};
+pub use imp::{agora, calmo, janela, janela_steam, toca};
 
 #[cfg(test)]
 mod tests {

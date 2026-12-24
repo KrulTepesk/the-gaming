@@ -6,7 +6,7 @@ v=c.streams.video[0];Y=[];T=[];img=None
 for i,f in enumerate(c.decode(v)):
     a=f.to_ndarray(format='gray');Y.append(a.mean());T.append(f.time)
     if i==150:img=f.to_image()
-print('video',v.width,v.height,len(T),'quadros',round(T[-1]-T[0],2),'s; fps',round((len(T)-1)/(T[-1]-T[0]),1),'maior buraco ms',round(max(np.diff(T))*1000))
+print('video',v.codec_context.width,v.codec_context.height,len(T),'quadros',round(T[-1]-T[0],2),'s; fps',round((len(T)-1)/(T[-1]-T[0]),1),'maior buraco ms',round(max(np.diff(T))*1000))
 Y=np.array(Y);pis=[T[i] for i in range(1,len(Y)) if Y[i]>200 and Y[i-1]<=200];print('piscadas',[round(x,3) for x in pis])
 for k in range(len(c.streams.audio)):
     c=av.open(p);s=c.streams.audio[k];R=[];t0=None

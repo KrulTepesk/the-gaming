@@ -98,6 +98,10 @@ pub fn init(c: &Connection) -> Result<()> {
     if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('metas') WHERE name='item'", [], |r| r.get::<_, bool>(0))? {
         c.execute("ALTER TABLE metas ADD COLUMN item INTEGER REFERENCES items(id) ON DELETE CASCADE", [])?;
     }
+    // de onde veio o clipe que o app gravou: manual, auto ou talvez
+    if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('clips') WHERE name='tipo'", [], |r| r.get::<_, bool>(0))? {
+        c.execute("ALTER TABLE clips ADD COLUMN tipo TEXT", [])?;
+    }
     // como estava antes de cada marca, para poder voltar
     if !c.query_row("SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='antes'", [], |r| r.get::<_, bool>(0))? {
         c.execute_batch("ALTER TABLE events ADD COLUMN antes TEXT; ALTER TABLE events ADD COLUMN depois TEXT")?;

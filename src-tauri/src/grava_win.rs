@@ -91,7 +91,27 @@ pub fn janela(exes: &[String]) -> Option<Alvo> {
     b.1.map(|x| x.1)
 }
 
-pub fn na_frente(a: Alvo) -> bool {
+/// Jogo da Steam sem programa cadastrado: a janela da frente, se vier da pasta de jogos da Steam.
+pub fn janela_steam() -> Option<Alvo> {
+    unsafe {
+        let h = GetForegroundWindow();
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let p = Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
+        let (mut b, mut n) = ([0u16; 1024], 1024);
+        QueryFullProcessImageNameW(*p, PROCESS_NAME_WIN32, PWSTR(b.as_mut_ptr()), &mut n).ok()?;
+        let mut r = RECT::default();
+        let _ = GetClientRect(h, &mut r);
+        (r.right >= 640 && r.bottom >= 480 && String::from_utf16_lossy(&b[..n as usize]).to_lowercase().contains("\\steamapps\\common\\")).then_some(Alvo { pid, hwnd: h.0 as isize })
+    }
+}
+
+/// Salvar pode esperar: o jogo passa na frente.
+pub fn calmo() {
+    unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+}
+
+fn na_frente(a: Alvo) -> bool {
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
@@ -142,7 +162,14 @@ pub fn fios(alvo: Alvo, cfg: &Cfg, st: &Arc<Estado>) -> Vec<std::thread::JoinHan
     let (st, cfg) = (st.clone(), cfg.clone());
     v.push(std::thread::spawn(move || {
         liga_com();
-        if let Err(e) = unsafe { video(&st, alvo, &cfg) } {
+        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
+        let mut r = unsafe { video(&st, alvo, &cfg, true) };
+        // a placa abriu mas nao entregou nada: tenta de novo sem ela
+        if r.is_err() && st.quadros.load(SeqCst) == 0 && !st.para.load(SeqCst) {
+            st.cab.lock().unwrap().clear();
+            r = unsafe { video(&st, alvo, &cfg, false) }.map_err(|x| format!("{x} ({})", r.unwrap_err()));
+        }
+        if let Err(e) = r {
             *st.erro.lock().unwrap() = Some(e);
         }
         st.acabou.store(true, SeqCst);
@@ -693,7 +720,24 @@ unsafe fn captura(dev: &IDirect3DDevice, hwnd: HWND, monitor: bool, fps: u32) ->
     Ok(Tela { pool, ses, tam })
 }
 
-unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
+/// Imagens que voltam sozinhas para a fila quando o codificador termina de usar.
+unsafe fn alocador(m: &IMFDXGIDeviceManager, liga: u32, tam: (u32, u32), fps: u32) -> Result<IMFVideoSampleAllocatorEx> {
+    let mut p = std::ptr::null_mut();
+    MFCreateVideoSampleAllocatorEx(&IMFVideoSampleAllocatorEx::IID, &mut p)?;
+    let a = IMFVideoSampleAllocatorEx::from_raw(p);
+    a.SetDirectXManager(m)?;
+    let mut at = None;
+    MFCreateAttributes(&mut at, 2)?;
+    let at = at.ok_or(Error::from(E_FAIL))?;
+    at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, liga)?;
+    at.SetUINT32(&MF_SA_D3D11_USAGE, D3D11_USAGE_DEFAULT.0 as u32)?;
+    a.InitializeSampleAllocatorEx(4, 12, &at, &tipo_video(&MFVideoFormat_NV12, tam.0, tam.1, fps)?)?;
+    // ja pega uma, para saber agora se funciona
+    drop(a.AllocateSample()?);
+    Ok(a)
+}
+
+unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
     let hwnd = HWND(alvo.hwnd as _);
     let s = |e: Error| format!("A gravação não começou: {e}");
     if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
@@ -739,7 +783,7 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
     let mut cfg = cfg.clone();
     let mut conv = if d.video { Conv::nova(&d, (c.Width as u32, c.Height as u32), tam, cfg.fps).ok() } else { None };
     let (mut cod, mut placa, mut tam, mut falhas) = (None, false, tam, vec![]);
-    for (a, hw) in codificadores(d.luid, cfg.sem_placa) {
+    for (a, hw) in codificadores(d.luid, cfg.sem_placa || !com_placa) {
         if hw && (dm.is_none() || conv.is_none()) {
             continue;
         }
@@ -761,21 +805,20 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
     *st.quem.lock().unwrap() = format!("{} ({})", d.nome, cod.nome);
     *st.tam.lock().unwrap() = tam;
     st.placa.store(placa, SeqCst);
-    let aloc = if placa {
-        let mut p = std::ptr::null_mut();
-        MFCreateVideoSampleAllocatorEx(&IMFVideoSampleAllocatorEx::IID, &mut p).map_err(s)?;
-        let a = IMFVideoSampleAllocatorEx::from_raw(p);
-        a.SetDirectXManager(dm.as_ref().unwrap()).map_err(s)?;
-        let mut at = None;
-        MFCreateAttributes(&mut at, 2).map_err(s)?;
-        let at = at.unwrap();
-        at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, D3D11_BIND_RENDER_TARGET.0 as u32).map_err(s)?;
-        at.SetUINT32(&MF_SA_D3D11_USAGE, D3D11_USAGE_DEFAULT.0 as u32).map_err(s)?;
-        a.InitializeSampleAllocatorEx(4, 12, &at, &tipo_video(&MFVideoFormat_NV12, tam.0, tam.1, cfg.fps).map_err(s)?).map_err(s)?;
-        Some(a)
-    } else {
-        None
-    };
+    st.passo(&format!("vídeo na placa: {}, conversão na placa: {}, falhas: {}", placa, conv.is_some(), falhas.join("; ")));
+    // a conversao fica na placa mesmo quando o codificador nao fica
+    let mut aloc = None;
+    if let (Some(m), Some(_)) = (&dm, &conv) {
+        for liga in [D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_VIDEO_ENCODER.0, D3D11_BIND_RENDER_TARGET.0] {
+            match alocador(m, liga as u32, tam, cfg.fps) {
+                Ok(a) => { aloc = Some(a); break }
+                Err(e) => falhas.push(format!("alocador {liga}: {e}")),
+            }
+        }
+    }
+    if placa && aloc.is_none() {
+        return Err(format!("A placa de vídeo não aceitou a gravação. {}", falhas.join("; ")));
+    }
 
     let per = SEG / cfg.fps as i64;
     let mut prox = agora();
@@ -825,7 +868,7 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
             }
             if cod.pede == 0 {
                 st.perdidos.fetch_add(1, SeqCst);
-                if comecou.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(8) && st.quadros.load(SeqCst) == 0 {
+                if comecou.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(5) && st.quadros.load(SeqCst) == 0 {
                     return Err("A placa de vídeo não respondeu à gravação.".into());
                 }
                 continue;
@@ -857,6 +900,10 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
             Err(e) => {
                 st.perdidos.fetch_add(1, SeqCst);
                 erros += 1;
+                if erros == 5 && !placa && aloc.is_some() {
+                    aloc = None; // converte no processador
+                    st.passo(&format!("conversão na placa falhou: {e}"));
+                }
                 if erros > cfg.fps * 3 {
                     return Err(format!("A gravação parou: {e}"));
                 }

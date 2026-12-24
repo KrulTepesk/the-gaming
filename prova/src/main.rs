@@ -23,7 +23,7 @@ fn gravar(exe: &str, seg: u64, out: &str, cpu: bool) {
     use std::sync::atomic::Ordering::SeqCst;
     let e = exe.to_lowercase();
     let alvo = (0..50).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); grava::janela(&[e.clone()]) }).expect("sem janela");
-    println!("alvo {alvo:?} na frente {}", grava::na_frente(alvo));
+    println!("alvo {alvo:?}");
     let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 20, sem_placa: cpu };
     let t = std::time::Instant::now();
     let mut g = grava::Gravador::liga(alvo, cfg);
@@ -32,6 +32,7 @@ fn gravar(exe: &str, seg: u64, out: &str, cpu: bool) {
         println!("{:>2}s quadros {} novos {} perdidos {} {} KB sons {:?} erro {:?}", t.elapsed().as_secs(), g.st.quadros.load(SeqCst), g.st.novos.load(SeqCst), g.st.perdidos.load(SeqCst), g.st.bytes.load(SeqCst) / 1024, g.st.desligados.load(SeqCst), g.erro());
     }
     println!("com: {} placa {} tamanho {:?}", g.st.quem.lock().unwrap(), g.st.placa.load(SeqCst), g.st.tam.lock().unwrap());
+    println!("passos {:#?}", g.st.passos.lock().unwrap());
     for t in g.st.sons.lock().unwrap().iter() {
         let t = t.lock().unwrap();
         println!("  {} picos {:?}", t.nome, t.picos.iter().rev().take(8).map(|x| (x.1 * 1000.0) as i32).collect::<Vec<_>>());
@@ -62,6 +63,7 @@ unsafe fn jogo(seg: u64) -> windows::core::Result<()> {
         if D3D11CreateDeviceAndSwapChain(None, t, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&d), Some(&mut sc), Some(&mut dev), None, Some(&mut ctx)).is_ok() { break }
     }
     let (sc, dev, ctx): (IDXGISwapChain, ID3D11Device, ID3D11DeviceContext1) = (sc.unwrap(), dev.unwrap(), ctx.unwrap().cast()?);
+    let _ = dev.cast::<IDXGIDevice1>()?.SetMaximumFrameLatency(1);
     // apito continuo com buracos, tocado de uma vez so para nao depender do relogio da tela
     let ini = std::time::Instant::now();
     let ap = std::thread::spawn(move || {

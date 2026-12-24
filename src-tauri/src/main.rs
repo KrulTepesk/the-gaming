@@ -2,14 +2,17 @@
 mod abertura;
 mod api;
 mod baixados;
+mod clipador;
 mod corte;
 mod db;
 mod discord;
 mod ext;
 mod extras;
+mod fps;
 mod grava;
 mod imagens;
 mod local;
+mod lol;
 mod mal;
 mod mp4;
 mod player;
@@ -678,7 +681,7 @@ fn clip_marca(s: State<App>, paths: Vec<String>, fav: Option<bool>, nome: Option
             let n: String = n.trim().chars().take(120).collect();
             t.execute("UPDATE clips SET nome=NULLIF(?2,'') WHERE key=?1", params![k, n]).map_err(e)?;
         }
-        t.execute("DELETE FROM clips WHERE key=?1 AND nome IS NULL AND fav=0", [&k]).map_err(e)?;
+        t.execute("DELETE FROM clips WHERE key=?1 AND nome IS NULL AND fav=0 AND tipo IS NULL", [&k]).map_err(e)?;
     }
     t.commit().map_err(e)
 }
@@ -1518,27 +1521,95 @@ fn mal_desligar(s: State<App>) {
 }
 
 /// Registra o atalho da busca rapida. Vazio = desligado.
-fn set_hotkey(app: &AppHandle, k: &str) -> R<()> {
+/// Liga os atalhos do teclado: a busca rapida e, com a gravacao ligada, o de clipar.
+fn set_hotkey(app: &AppHandle, busca: &str, clipe: &str) -> R<()> {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let g = app.global_shortcut();
     let _ = g.unregister_all();
-    if k.is_empty() {
-        return Ok(());
+    *CLIPE.lock().unwrap() = clipe.parse().ok();
+    let mut r = Ok(());
+    for k in [busca, clipe] {
+        if !k.is_empty() && g.register(k).is_err() {
+            r = Err("Outro programa já usa esse atalho. Escolha outro.".to_string());
+        }
     }
-    g.register(k).map_err(|_| "Outro programa já usa esse atalho. Escolha outro.".to_string())
+    r
+}
+static CLIPE: Mutex<Option<tauri_plugin_global_shortcut::Shortcut>> = Mutex::new(None);
+
+fn teclas(app: &AppHandle, a: &App) -> R<()> {
+    let (b, c) = {
+        let c = a.db.lock().unwrap();
+        let t = if db::setting(&c, "grava").as_deref() == Some("1") { db::setting(&c, "g_tecla").unwrap_or(clipador::TECLA.into()) } else { String::new() };
+        (db::setting(&c, "atalho").unwrap_or(ATALHO.into()), t)
+    };
+    set_hotkey(app, &b, &c)
+}
+
+/// Grava a escolha e religa os atalhos; se nao der, volta como estava.
+fn troca_tecla(app: &AppHandle, a: &App, k: &str, v: &str) -> R<()> {
+    let old = db::setting(&a.db.lock().unwrap(), k);
+    db::set_setting(&a.db.lock().unwrap(), k, v).map_err(e)?;
+    let r = teclas(app, a);
+    if r.is_err() {
+        let c = a.db.lock().unwrap();
+        match old {
+            Some(o) => db::set_setting(&c, k, &o),
+            None => c.execute("DELETE FROM settings WHERE k=?1", [k]).map(|_| ()),
+        }.map_err(e)?;
+        drop(c);
+        let _ = teclas(app, a);
+    }
+    r
 }
 
 #[tauri::command]
 fn atalho(app: AppHandle, s: State<App>, k: String) -> R<()> {
-    let r = set_hotkey(&app, &k);
-    if r.is_ok() {
-        db::set_setting(&s.db.lock().unwrap(), "atalho", &k).map_err(e)?;
-    } else {
-        let old = db::setting(&s.db.lock().unwrap(), "atalho").unwrap_or(ATALHO.into());
-        let _ = set_hotkey(&app, &old);
+    troca_tecla(&app, &s, "atalho", &k)
+}
+
+/* ---------- gravacao dos jogos ---------- */
+
+#[tauri::command]
+fn grava_estado() -> Value {
+    let mut e = clipador::estado();
+    e["detalhes"] = clipador::detalhes();
+    e
+}
+
+/// Muda uma escolha da gravacao.
+#[tauri::command]
+fn grava_muda(app: AppHandle, s: State<App>, k: String, v: String) -> R<()> {
+    if !["grava", "g_seg", "g_q", "g_mic", "g_voz", "g_tecla", "g_lol", "g_talvez", "g_som"].contains(&k.as_str()) {
+        return Err("Não conheço essa opção.".into());
     }
+    let r = if k == "g_tecla" { troca_tecla(&app, &s, &k, &v) } else { db::set_setting(&s.db.lock().unwrap(), &k, &v).map_err(e) };
+    if k == "grava" && r.is_ok() && teclas(&app, &s).is_err() {
+        // a gravacao liga do mesmo jeito; so o atalho e que precisa mudar
+        clipador::mudou();
+        return Err("Liguei a gravação, mas outro programa já usa esse atalho. Escolha outro.".into());
+    }
+    clipador::mudou();
     r
 }
+
+#[tauri::command]
+fn grava_clipa(app: AppHandle, s: State<App>) -> R<()> {
+    clipador::agora(&app, &s)
+}
+
+#[tauri::command]
+fn grava_fps(app: AppHandle, s: State<App>) -> R<()> {
+    clipador::testa_fps(app.clone(), s.inner().clone())
+}
+
+/// Um "talvez" que valeu a pena vira clipe normal.
+#[tauri::command]
+fn clip_fica(s: State<App>, path: String) -> R<()> {
+    let m = std::fs::metadata(&path).map_err(|_| "Não achei esse clipe.")?;
+    s.db.lock().unwrap().execute("UPDATE clips SET tipo='auto' WHERE key=?1", [local::clip_chave(&path, m.len())]).map(|_| ()).map_err(e)
+}
+
 const ATALHO: &str = "Ctrl+Alt+G";
 
 /// Janelinha da busca rapida, por cima de tudo. Abre e fecha com o mesmo atalho.
@@ -1865,6 +1936,7 @@ fn watch(app: AppHandle, a: App) {
             let c = a.db.lock().unwrap();
             let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
             local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
+            clipador::jogo(g);
             if g != game {
                 if let Some(id) = game {
                     JUNTO.lock().unwrap().insert(id, Instant::now());
@@ -2003,15 +2075,20 @@ fn watch(app: AppHandle, a: App) {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|x| x == "--mede-fps") {
+        return fps::ajudante(&args[1..]);
+    }
     update::wait_arg();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             aviso_clicado(app, args.iter().find_map(|x| x.strip_prefix("the-gaming:")).unwrap_or("abrir"));
         }))
-        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, _, ev| {
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, tecla, ev| {
             if ev.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
                 let h = app.clone();
-                std::thread::spawn(move || quick(&h));
+                let clipe = *CLIPE.lock().unwrap() == Some(*tecla);
+                std::thread::spawn(move || if clipe { let _ = clipador::agora(&h, &h.state::<App>()); } else { quick(&h) });
             }
         }).build())
         .invoke_handler(tauri::generate_handler![
@@ -2019,7 +2096,7 @@ fn main() {
             ext_ver, ext_liga, ext_aponta, desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
             escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
-            clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
+            grava_estado, grava_muda, grava_clipa, grava_fps, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
         // paginas do capitulo aberto: http://paginas.localhost/CAPITULO/PAGINA
@@ -2073,11 +2150,8 @@ fn main() {
             app.manage(local::Manga::default());
             app.manage(MangaPc::default());
             app.manage(Arc::new(corte::Corte::default()));
-            let (k, tel) = {
-                let c = a.db.lock().unwrap();
-                (db::setting(&c, "atalho").unwrap_or(ATALHO.into()), db::setting(&c, "tel").as_deref() == Some("1"))
-            };
-            let _ = set_hotkey(app.handle(), &k);
+            let tel = db::setting(&a.db.lock().unwrap(), "tel").as_deref() == Some("1");
+            let _ = teclas(app.handle(), &a);
             if tel {
                 let _ = phone::start(app.handle(), &a, &app.state::<phone::Phone>());
             }
@@ -2132,6 +2206,8 @@ fn main() {
                     }
                 });
             }
+            let (h2, a2) = (h.clone(), a.clone());
+            std::thread::spawn(move || clipador::roda(h2, a2));
             std::thread::spawn(move || watch(h, a));
             Ok(())
         })

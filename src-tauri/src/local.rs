@@ -247,7 +247,7 @@ pub fn fontes(c: &Connection, videos: Option<PathBuf>) -> Vec<Value> {
     let auto = existe(v("Discord Clips")).or_else(|| existe(v("Clips")));
     out.push(json!({"id": "discord", "nome": "Discord", "auto": di.is_none(), "pasta": di.or(auto)}));
     let ts = escolha("clip_tsuzuku");
-    out.push(json!({"id": "tsuzuku", "nome": "Meus cortes", "auto": ts.is_none(), "pasta": ts.or(v("Tsuzuku").map(|p| p.display().to_string()))}));
+    out.push(json!({"id": "tsuzuku", "nome": "Tsuzuku", "auto": ts.is_none(), "pasta": ts.or(v("Tsuzuku").map(|p| p.display().to_string()))}));
     let ex: Vec<String> = db::setting(c, "clip_extras").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
     for p in ex {
         out.push(json!({"id": p, "nome": nome(Path::new(&p)), "auto": false, "pasta": p}));
@@ -302,7 +302,8 @@ pub fn com_nome(c: &Connection, l: &mut [Value]) {
     for x in l {
         let i = m.get(&clip_chave(x["path"].as_str().unwrap_or(""), x["tam"].as_u64().unwrap_or(0)));
         x["fav"] = json!(i.is_some_and(|i| i["fav"] == 1));
-        x["titulo"] = i.map(|i| i["nome"].clone()).filter(|v| !v.is_null()).unwrap_or(if x["fonte"] == "tsuzuku" { x["nome"].clone() } else { Value::Null });
+        x["tipo"] = i.map(|i| i["tipo"].clone()).unwrap_or(Value::Null);
+        x["titulo"] = i.map(|i| i["nome"].clone()).filter(|v| !v.is_null()).unwrap_or(if x["fonte"] == "tsuzuku" && x["tipo"].is_null() { x["nome"].clone() } else { Value::Null });
     }
 }
 
