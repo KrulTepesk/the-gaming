@@ -68,7 +68,7 @@ $h = [K]::Acha('Tsuzuku'); [K]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, 1000, 700
 $o = New-Object K+Pt; [K]::ClientToScreen($h, [ref]$o) | Out-Null
 [K]::Clica($o.X + 70, $o.Y + 321); Start-Sleep 6; [K]::SetCursorPos($o.X + 600, $o.Y + 40) | Out-Null; Start-Sleep 1
 function Cores { $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f = New-Object Drawing.Bitmap $b.Width, $b.Height; [Drawing.Graphics]::FromImage($f).CopyFromScreen(0, 0, 0, 0, $f.Size); $cores = @{}
-  for ($x = 244; $x -lt 700; $x += 5) { for ($y = 268; $y -lt 385; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }; $cores.Count }
+  for ($x = 244; $x -lt 700; $x += 5) { for ($y = 268; $y -lt 560; $y += 6) { $c = $f.GetPixel($o.X + $x, $o.Y + $y); if ([Math]::Max($c.R, [Math]::Max($c.G, $c.B)) - [Math]::Min($c.R, [Math]::Min($c.G, $c.B)) -gt 120) { $cores["$([int]($c.R/64))$([int]($c.G/64))$([int]($c.B/64))"] = 1 } } }; $cores.Count }
 $t0 = Get-Date; for ($i = 0; $i -lt 60 -and @(Get-ChildItem "$env:TG_DIR\minis\*.jpg" -ErrorAction SilentlyContinue).Count -lt 2; $i++) { Start-Sleep -Milliseconds 500 }; Write-Host "miniaturas guardadas em $([int]((Get-Date) - $t0).TotalSeconds) s, mais uns 7 s da abertura da aba"
 $lt = Get-Content "$env:TG_DIR\minis\tempo.log"; $lt | Out-Host; if ($lt -match 'imagem ([3-9]|\d{2,})\.\d+s') { throw 'Miniatura demorou mais de 3 segundos' }; Start-Sleep 2; Write-Host "$(Cores) cores"
 Foto 'clipes' | Out-Null
