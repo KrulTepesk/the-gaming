@@ -20,7 +20,7 @@ Copy-Item teste-atualiza.exe "$velha\TheGaming.exe" -Force
 $serv = Join-Path $env:RUNNER_TEMP 'servidor'; New-Item -ItemType Directory -Force $serv | Out-Null; Copy-Item $inst $serv
 @{versao = $versao; titulo = 'x'; itens = @(); windows = @{url = ''; sha256 = '' }; instalador = @{url = 'http://127.0.0.1:9922/Tsuzuku-Instalador.exe'; sha256 = (Get-FileHash $inst).Hash } } | ConvertTo-Json -Depth 5 | Set-Content "$serv/versao.json" -Encoding utf8NoBOM
 $http = Start-Process python -ArgumentList '-m', 'http.server', '9922', '--bind', '127.0.0.1', '--directory', $serv -PassThru
-Start-Sleep 2
+for ($i = 0; $i -lt 30; $i++) { try { Invoke-RestMethod 'http://127.0.0.1:9922/versao.json' -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 1 } }; Write-Host "servidor pronto depois de $i s"
 $aviso = Join-Path $env:RUNNER_TEMP 'instalado.json'; $env:TG_AUTOTESTE = $aviso
 Start-Process "$velha\TheGaming.exe"
 Espera 'reabriu como Tsuzuku' { (Get-Process Tsuzuku).Path -eq $exe -and -not (Get-Process TheGaming -ErrorAction SilentlyContinue) }
