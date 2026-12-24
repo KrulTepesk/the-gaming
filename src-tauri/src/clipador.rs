@@ -127,7 +127,7 @@ pub fn roda(app: AppHandle, a: App) {
         let tem = v.is_some();
         drop(v);
 
-        if quer && passou(&t_acha, if tem { 5 } else if teste == 2 { 0 } else { 2 }) {
+        if quer && passou(&t_acha, if tem { 5 } else if teste == 2 { 0 } else { 3 }) {
             t_acha = Some(Instant::now());
             let x = procura(&a);
             let atual = VIVO.lock().unwrap().as_ref().map(|v| v.g.alvo);

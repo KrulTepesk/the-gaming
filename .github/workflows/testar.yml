@@ -57,6 +57,11 @@ jobs:
         run: ./.github/novidades.ps1
       - name: O player mostra o vídeo com os controles por cima, e os clipes aparecem?
         run: ./.github/video.ps1
+      - name: Grava o jogo e faz os clipes sozinho e pelo atalho?
+        run: |
+          cargo build --release --manifest-path prova/Cargo.toml
+          if ($LASTEXITCODE) { exit 1 }
+          ./.github/clipes.ps1
       - name: A atualização troca o programa e reabre?
         run: ./.github/troca.ps1
       - uses: actions/upload-artifact@v4

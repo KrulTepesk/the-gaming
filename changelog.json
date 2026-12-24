@@ -1,5 +1,19 @@
 [
   {
+    "versao": "0.12.0",
+    "data": "2026-12-24",
+    "titulo": "O app grava suas jogadas",
+    "itens": [
+      {"tipo": "novo", "texto": "O Tsuzuku pode gravar seus jogos: ele guarda os últimos momentos na memória e um atalho (Alt+F8) salva o que acabou de acontecer, em qualquer jogo da sua estante. Ligue na aba Clipes."},
+      {"tipo": "novo", "texto": "No League of Legends, os clipes saem sozinhos: double kill para cima, ace, barão e dragão roubados. Lances seguidos viram um clipe só, e você escolhe o que conta."},
+      {"tipo": "novo", "texto": "O som do jogo, o seu microfone, o Discord e o TeamSpeak ficam em faixas separadas dentro do clipe."},
+      {"tipo": "novo", "texto": "Aba Talvez: nos outros jogos, o app separa os momentos em que o jogo ficou barulhento e você gritou junto, para você decidir se ficam."},
+      {"tipo": "novo", "texto": "Teste de quadros por segundo: compara o seu jogo gravando e sem gravar, no seu PC."},
+      {"tipo": "melhoria", "texto": "O app ficou mais rápido: abre, troca de aba e atualiza a tela em menos tempo, principalmente com a estante grande."},
+      {"tipo": "melhoria", "texto": "As capas não piscam mais quando a tela atualiza."}
+    ]
+  },
+  {
     "versao": "0.11.0",
     "data": "2026-12-23",
     "titulo": "Extensão para Netflix, Prime, HBO, Disney+ e Crunchyroll",
