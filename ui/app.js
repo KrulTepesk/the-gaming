@@ -877,8 +877,28 @@ async function usaFundo(arq){
 }
 function navega(){$('#nav').innerHTML=Object.entries(PAG).map(([k,t])=>`<button data-a="pag" data-v="${k}" ${k===({jogo:'jogos',temporada:'animes',historico:'hoje'}[pag]||pag)?'aria-current="page"':''}>${t}</button>`).join('')}
 async function vai(p){pag=p;f.q='';ajQ='';if(p==='listas')lsI=null;navega();await render();$('#main').scrollTop=0;$('#main').focus()}
-let nr=0;
-async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;m.innerHTML=h;$$('.cm',m).forEach(x=>olho.observe(x));if(pag==='clipes')barraC();else m.classList.remove('escm');if(pag==='ajustes')ajF();if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
+let nr=0,pagR='';
+/* muda na tela só o que mudou: as capas não piscam e não são abertas de novo */
+function casa(a,b){
+  const A=[...a.childNodes],B=[...b.childNodes];
+  for(let i=0;i<Math.max(A.length,B.length);i++){
+    const x=A[i],y=B[i];
+    if(!y)x.remove();else if(!x)a.append(y);else if(x.isEqualNode(y))continue;
+    else if(x.nodeType!==1||x.nodeName!==y.nodeName||['SELECT','VIDEO'].includes(x.nodeName))x.replaceWith(y);
+    else if(x.nodeName==='IMG'&&x.getAttribute('src')===y.getAttribute('src'))continue;
+    else{for(const k of x.getAttributeNames())if(!y.hasAttribute(k))x.removeAttribute(k);for(const k of y.getAttributeNames())if(x.getAttribute(k)!==y.getAttribute(k))x.setAttribute(k,y.getAttribute(k));casa(x,y)}
+  }
+}
+function poeTela(m,h){
+  if(pagR!==pag||!m.firstChild){pagR=pag;m.innerHTML=h;return}
+  const t=document.createElement('template');t.innerHTML=h;casa(m,t.content);
+  for(const e of $$('input,textarea,select',m)){
+    if(e.nodeName==='SELECT'){const o=[...e.options],d=o.findIndex(x=>x.defaultSelected);if(o.length&&!e.multiple)e.selectedIndex=Math.max(0,d)}
+    else if(/^(checkbox|radio)$/.test(e.type))e.checked=e.defaultChecked;
+    else if(e.type!=='file'&&e.value!==e.defaultValue)e.value=e.defaultValue;
+  }
+}
+async function render(){const eu=++nr,m=$('#main'),h=await V[pag]();if(eu!==nr)return;const y=m.scrollTop,x=$('.fila')?.scrollLeft||0;poeTela(m,h);$$('.cm',m).forEach(x=>{olho.unobserve(x);olho.observe(x)});if(pag==='clipes')barraC();else m.classList.remove('escm');if(pag==='ajustes')ajF();if(pag==='ajustes'&&conf.tel==='1')call('tel',{on:true,trocar:false}).then(mostraTel).catch(()=>{});m.scrollTop=y;if($('.fila'))$('.fila').scrollLeft=x}
 function player(){
   const t=tocando,p=$('#player');if(!t){p.innerHTML='';return}
   const ic={prev:'M3 2h2v12H3zM14 2v12L6 8z',next:'M11 2h2v12h-2zM2 2l8 6-8 6z',play:'M3 1l11 7-11 7z',pause:'M3 2h4v12H3zM9 2h4v12H9z'};
@@ -888,21 +908,24 @@ function player(){
 let chP='';
 function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.cover].join('|'):'';if(k!==chP){chP=k;player()}}
 (async()=>{
-  const L=window.__TAURI__.event.listen;
-  await L('now',e=>agora(e.payload));
-  await L('changed',()=>tenta(async()=>{await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select')||pag==='clipes'&&escm)return;await render()}));
-  await L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
-  await L('diminui',e=>faixaD(e.payload));
-  await L('corte',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload.pct+'%';$('span',p).textContent=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${e.payload.pct}%`}});
-  await L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
-  const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};await L('ir',()=>tenta(alvo));
-  await L('sug',e=>{sg=e.payload;faixaSug()});
-  await L('marquei',e=>{const m=e.payload;aviso(m.kind==='filme'?`${m.title}: visto.`:`${m.title}: marquei ${LER.includes(m.kind)?'o cap.':'o ep.'} ${n1(m.num)}.`)});
-  await L('ext_falta',()=>tenta(exVe));await L('ext_oi',()=>tenta(async()=>{if(conf.ext==='1')await exVe()}));
-  await L('nota',e=>{nt=e.payload;faixaSug()});
-  await L('ficha',e=>{const i=item(e.payload);if(i)ficha(i)});
-  await L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
-  await tenta(async()=>{conf=await call('settings');await leFundo();tema();agora(await call('now_playing'));await loadItens();up=await call('update_state');sg=await call('sug');nt=await call('nota_pend');if(conf.ext==='1')await exVe()});
+  const lig=[],L=(...a)=>{lig.push(window.__TAURI__.event.listen(...a))};
+  L('now',e=>agora(e.payload));
+  /* vários avisos seguidos viram uma atualização só */
+  let indo=false,mais=false;
+  L('changed',()=>tenta(async()=>{if(indo){mais=true;return}indo=true;try{do{mais=false;await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select')||pag==='clipes'&&escm)continue;await render()}while(mais)}finally{indo=false}}));
+  L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
+  L('diminui',e=>faixaD(e.payload));
+  L('corte',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload.pct+'%';$('span',p).textContent=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${e.payload.pct}%`}});
+  L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
+  const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};L('ir',()=>tenta(alvo));
+  L('sug',e=>{sg=e.payload;faixaSug()});
+  L('marquei',e=>{const m=e.payload;aviso(m.kind==='filme'?`${m.title}: visto.`:`${m.title}: marquei ${LER.includes(m.kind)?'o cap.':'o ep.'} ${n1(m.num)}.`)});
+  L('ext_falta',()=>tenta(exVe));L('ext_oi',()=>tenta(async()=>{if(conf.ext==='1')await exVe()}));
+  L('nota',e=>{nt=e.payload;faixaSug()});
+  L('ficha',e=>{const i=item(e.payload);if(i)ficha(i)});
+  L('sync',e=>{syncing=e.payload.on;if(pag==='ajustes'&&!document.activeElement?.matches('main input'))render()});
+  await tenta(async()=>{const tudo=[call('now_playing').then(agora),loadItens(),call('update_state').then(x=>up=x),call('sug').then(x=>sg=x),call('nota_pend').then(x=>nt=x),...lig];
+    conf=await call('settings');await leFundo();tema();await Promise.all(tudo);if(conf.ext==='1')await exVe()});
   navega();await tenta(render);faixaUp();faixaSug();await tenta(alvo);
   if(conf.vista!==conf.version){tenta(()=>call('set_setting',{k:'vista',v:conf.version}));if(conf.vista||itens.length)tenta(novidades)}
   call('pronto',{info:{app:conf.version,janela:navigator.userAgent,itens:itens.length,titulo:$('#main h1')?.textContent,tocando}});

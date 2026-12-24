@@ -65,6 +65,10 @@ pub fn init(c: &Connection) -> Result<()> {
           id INTEGER PRIMARY KEY, item INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
           ts INTEGER NOT NULL, seconds REAL NOT NULL);
         CREATE INDEX IF NOT EXISTS sessions_ts ON sessions(ts);
+        CREATE INDEX IF NOT EXISTS sessions_item ON sessions(item, seconds);
+        CREATE INDEX IF NOT EXISTS events_item ON events(item);
+        CREATE INDEX IF NOT EXISTS listens_app ON listens(app);
+        CREATE INDEX IF NOT EXISTS listens_track ON listens(track);
         CREATE TABLE IF NOT EXISTS tasks(
           id INTEGER PRIMARY KEY, item INTEGER REFERENCES items(id) ON DELETE CASCADE,
           name TEXT NOT NULL, period TEXT NOT NULL DEFAULT 'dia', done INTEGER NOT NULL DEFAULT 0);
@@ -104,8 +108,9 @@ pub fn init(c: &Connection) -> Result<()> {
     c.execute_batch(&format!(
         "DROP VIEW IF EXISTS temp.ouvidas;
          CREATE TEMP VIEW ouvidas AS SELECT * FROM main.listens
-         WHERE COALESCE((SELECT v FROM main.settings WHERE k='navegador'),'0')='1' OR app IS NULL OR NOT {};",
-        crate::tracker::browser_sql("app")
+         WHERE COALESCE((SELECT v FROM main.settings WHERE k='navegador'),'0')='1' OR app IS NULL
+            OR app NOT IN (SELECT a FROM (SELECT DISTINCT app AS a FROM main.listens WHERE app IS NOT NULL) WHERE {});",
+        crate::tracker::browser_sql("a")
     ))?;
     Ok(())
 }
@@ -421,8 +426,9 @@ pub fn stats(c: &Connection, from: i64, to: i64) -> Result<Value> {
     Ok(json!({
         "items": rows(c, "SELECT i.id, i.kind, i.title, i.cover, i.genres, i.minutes, i.score, SUM(e.amount) AS n
             FROM events e JOIN items i ON i.id=e.item WHERE e.ts>=?1 AND e.ts<?2 GROUP BY i.id HAVING n>0 ORDER BY n DESC", p)?,
-        "games": rows(c, "SELECT i.id, i.kind, i.title, COALESCE(i.cover, i.icon) AS cover, i.genres, SUM(s.seconds) AS seconds, COUNT(*) AS n
-            FROM sessions s JOIN items i ON i.id=s.item WHERE s.ts>=?1 AND s.ts<?2 GROUP BY i.id ORDER BY seconds DESC", p)?,
+        // soma antes de juntar: com o JOIN primeiro, cada sessao arrastava a imagem do jogo
+        "games": rows(c, "SELECT i.id, i.kind, i.title, COALESCE(i.cover, i.icon) AS cover, i.genres, s.seconds, s.n
+            FROM (SELECT item, SUM(seconds) AS seconds, COUNT(*) AS n FROM sessions WHERE ts>=?1 AND ts<?2 GROUP BY item) s JOIN items i ON i.id=s.item ORDER BY s.seconds DESC", p)?,
         "finished": rows(c, "SELECT id, kind, title, cover, score FROM items WHERE finished>=?1 AND finished<?2 ORDER BY COALESCE(score,0) DESC", p)?,
         "months": rows(c, "SELECT m, SUM(ep) AS ep, SUM(cap) AS cap, SUM(jogo) AS jogo, SUM(musica) AS musica FROM (
             SELECT strftime('%Y-%m', e.ts,'unixepoch','localtime') AS m,

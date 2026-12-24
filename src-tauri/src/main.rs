@@ -7,6 +7,7 @@ mod db;
 mod discord;
 mod ext;
 mod extras;
+mod imagens;
 mod local;
 mod mal;
 mod player;
@@ -53,12 +54,26 @@ async fn bg<T: Send + 'static>(f: impl FnOnce() -> R<T> + Send + 'static) -> R<T
 
 #[tauri::command]
 fn items(s: State<App>) -> R<Vec<Value>> {
-    db::rows(&s.db.lock().unwrap(), "SELECT i.*, (SELECT COALESCE(SUM(seconds),0) FROM sessions x WHERE x.item=i.id)+i.base AS played,
-        (SELECT MIN(at) FROM schedule h WHERE h.item=i.id AND h.at>unixepoch()) AS next_at FROM items i ORDER BY i.updated DESC", &[]).map_err(e)
+    leve(db::rows(&s.db.lock().unwrap(), "SELECT i.*, (SELECT COALESCE(SUM(seconds),0) FROM sessions x WHERE x.item=i.id)+i.base AS played,
+        (SELECT MIN(at) FROM schedule h WHERE h.item=i.id AND h.at>unixepoch()) AS next_at FROM items i ORDER BY i.updated DESC", &[]))
+}
+
+/// Lista para a tela: imagens guardadas no banco viram enderecos.
+fn leve(r: rusqlite::Result<Vec<Value>>) -> R<Vec<Value>> {
+    let mut v = r.map_err(e)?;
+    v.iter_mut().for_each(imagens::leve);
+    Ok(v)
+}
+
+fn leve1(r: rusqlite::Result<Value>) -> R<Value> {
+    let mut v = r.map_err(e)?;
+    imagens::leve(&mut v);
+    Ok(v)
 }
 
 #[tauri::command]
-fn save_item(app: AppHandle, s: State<App>, item: Value) -> R<i64> {
+fn save_item(app: AppHandle, s: State<App>, mut item: Value) -> R<i64> {
+    imagens::inteira(&mut item);
     let novo = item["id"].is_null();
     let id = {
         let c = s.db.lock().unwrap();
@@ -458,7 +473,7 @@ fn abre_junto(l: &[Value]) {
 
 #[tauri::command]
 fn jogo_dados(s: State<App>, id: i64) -> R<Value> {
-    db::jogo(&s.db.lock().unwrap(), id).map_err(e)
+    leve1(db::jogo(&s.db.lock().unwrap(), id))
 }
 
 /* ---------- continuacoes e temporada ---------- */
@@ -518,7 +533,9 @@ async fn find_images(kind: String, q: String, artist: String) -> R<Vec<Value>> {
 
 #[tauri::command]
 fn set_image(s: State<App>, tipo: String, id: i64, chave: String, url: Option<String>) -> R<()> {
-    db::set_image(&s.db.lock().unwrap(), &tipo, id, &chave, url.as_deref())
+    let mut u = json!(url);
+    imagens::inteira(&mut u);
+    db::set_image(&s.db.lock().unwrap(), &tipo, id, &chave, u.as_str())
 }
 
 #[tauri::command]
@@ -1139,7 +1156,9 @@ fn sync_now(app: AppHandle, s: State<App>) {
 
 #[tauri::command]
 fn now_playing(s: State<App>) -> Value {
-    s.now.lock().unwrap().clone()
+    let mut v = s.now.lock().unwrap().clone();
+    imagens::leve(&mut v);
+    v
 }
 
 #[tauri::command]
@@ -1149,14 +1168,14 @@ async fn media_cmd(player: String, cmd: String) -> R<bool> {
 
 #[tauri::command]
 fn top(s: State<App>, from: i64, to: i64) -> R<Value> {
-    db::top_music(&s.db.lock().unwrap(), from, to, 50).map_err(e)
+    leve1(db::top_music(&s.db.lock().unwrap(), from, to, 50))
 }
 
 #[tauri::command]
 fn history(s: State<App>) -> R<Vec<Value>> {
-    db::rows(&s.db.lock().unwrap(), "SELECT l.id, l.ts, l.seconds, l.app, t.id AS track, t.title, t.artist, t.hidden, c.data AS cover, g.title AS game
+    leve(db::rows(&s.db.lock().unwrap(), "SELECT l.id, l.ts, l.seconds, l.app, t.id AS track, t.title, t.artist, t.hidden, c.data AS cover, g.title AS game
         FROM ouvidas l JOIN tracks t ON t.id=l.track LEFT JOIN covers c ON c.key=t.cover LEFT JOIN items g ON g.id=l.game
-        WHERE t.hidden=0 ORDER BY l.ts DESC LIMIT 100", &[]).map_err(e)
+        WHERE t.hidden=0 ORDER BY l.ts DESC LIMIT 100", &[]))
 }
 
 #[tauri::command]
@@ -1176,7 +1195,7 @@ fn players(s: State<App>) -> R<Vec<Value>> {
 
 #[tauri::command]
 fn stats(s: State<App>, from: i64, to: i64) -> R<Value> {
-    db::stats(&s.db.lock().unwrap(), from, to).map_err(e)
+    leve1(db::stats(&s.db.lock().unwrap(), from, to))
 }
 
 #[tauri::command]
@@ -1445,6 +1464,11 @@ fn rec_no(s: State<App>, id: String) -> R<()> {
 
 #[tauri::command]
 async fn img_data(url: String) -> R<String> {
+    let mut u = json!(url);
+    imagens::inteira(&mut u);
+    if let Some(d) = u.as_str().filter(|u| u.starts_with("data:")) {
+        return Ok(d.to_string());
+    }
     bg(move || extras::image_data(&url)).await
 }
 
@@ -1922,7 +1946,12 @@ fn watch(app: AppHandle, a: App) {
             let mut n = a.now.lock().unwrap();
             if *n != out {
                 *n = out.clone();
-                let _ = app.emit("now", out);
+                drop(n);
+                // so para quem esta com a janela aberta, e sem a capa inteira junto
+                if !app.webview_windows().is_empty() {
+                    imagens::leve(&mut out);
+                    let _ = app.emit("now", out);
+                }
             }
         }
 
@@ -2006,6 +2035,14 @@ fn main() {
                     None => b.status(404).body(vec![]),
                 }.unwrap());
             });
+        })
+        // imagens do banco: http://img.localhost/CODIGO (o codigo muda junto com a imagem, entao pode guardar)
+        .register_uri_scheme_protocol("img", |_, req| {
+            let b = tauri::http::Response::builder();
+            match imagens::pega(req.uri().path()) {
+                Some((d, t)) => b.header("Content-Type", t).header("Cache-Control", "max-age=31536000, immutable").body(d),
+                None => b.status(404).body(vec![]),
+            }.unwrap()
         })
         .setup(|app| {
             let dir = std::env::var("TG_DIR").map(Into::into).or_else(|_| app.path().app_local_data_dir())?;
@@ -2103,6 +2140,11 @@ fn main() {
                 player::para(app); // guarda onde o video parou
             }
             // fechar a janela libera a memoria dela, mas a contagem continua na bandeja
+            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = ev {
+                if app.webview_windows().is_empty() {
+                    imagens::solta();
+                }
+            }
             if let tauri::RunEvent::ExitRequested { api, code: None, .. } = ev {
                 api.prevent_exit();
             }
