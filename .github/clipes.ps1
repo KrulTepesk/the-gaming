@@ -43,6 +43,7 @@ Espera 'passa no teste' { (Conf 'g_teste') -like '*\"ok\":true*' } 80
 Conf 'g_teste'
 $f = Filhos; if ($f.Count -ne 1) { throw 'Era para ter um gravador' }
 Write-Host "gravador: prioridade $($f[0].Priority), $([math]::Round($f[0].WorkingSetSize/1MB)) MB"; if ($f[0].Priority -ge 8) { throw 'A prioridade do gravador esta alta' }
+pip install -q av numpy pillow 2>&1 | Out-Null
 $temsom = @(Get-CimInstance Win32_SoundDevice).Count -gt 0
 Copy-Item prova/target/release/prova.exe Discord.exe -Force; $disc = Start-Process ./Discord.exe -ArgumentList 'pai', '700', '600' -PassThru -WindowStyle Hidden
 Lol 25 'CLASSIC'
@@ -55,7 +56,6 @@ $ult = Get-ChildItem "$env:TG_VIDEOS/Tsuzuku" -Recurse -Filter *.mp4 | Sort-Obje
 if ($temsom) { python prova/ouve.py $ult.FullName 'Tudo=700,1318' 'Jogo=1318' 'Discord=700'; if ($LASTEXITCODE) { Get-Content $rel -Tail 40; throw 'O som do Discord nao entrou no clipe' }; Write-Host 'ok: o Discord entra no clipe' } else { Write-Host 'aviso: sem placa de som, nao conferi o Discord' }
 Get-Process Discord -ErrorAction SilentlyContinue | Stop-Process -Force
 $m = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id }; Write-Host "memoria gravando: $([math]::Round($m.WorkingSetSize/1MB)) MB"
-pip install -q av numpy pillow 2>&1 | Out-Null
 $l = Get-ChildItem $env:TG_VIDEOS -Recurse -File; $l | ForEach-Object { Write-Host "$($_.FullName) $([math]::Round($_.Length/1KB)) KB"; python prova/ve.py $_.FullName 2>$null | Where-Object { $_ -notlike 'IMG*' }; if ($LASTEXITCODE) { throw 'O clipe nao abre' } }
 if ($l.Count -ne 2) { throw 'Eram para ser 2 clipes' }
 Set-Content $env:TG_TESTA_FPS 'vai'

@@ -284,10 +284,16 @@ fn roda(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: Fonte) {
         let de = match &f {
             Fonte::Jogo(p) => Some(De::Processo(*p)),
             Fonte::Saida(x) => Some(De::Saida(x.clone())),
-            Fonte::Mic(id) => qual_mic(visto, id).map(|(x, falta)| {
-                avisa(falta);
-                De::Entrada(x)
-            }),
+            Fonte::Mic(id) => match qual_mic(visto, id) {
+                Some((x, falta)) => {
+                    avisa(falta);
+                    Some(De::Entrada(x))
+                }
+                None => {
+                    avisa(Some("Não achei nenhum microfone ligado.".into()));
+                    None
+                }
+            },
             Fonte::Programa(n) => {
                 let l = visto.tocando(n);
                 let mut c: Vec<De> = raiz(n).map(De::Processo).into_iter().collect();
@@ -303,7 +309,7 @@ fn roda(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: Fonte) {
                     desisti = true;
                     st.linha(format!("som: o Windows não entrega o {nome_t} separado (tentei {} jeitos)", ruins.len()));
                 }
-                avisa(if c.is_empty() { Some("Fechado".into()) } else if livre.is_none() { Some(format!("O Windows não entrega o som do {nome_t} separado.")) } else { None });
+                avisa(if c.is_empty() { Some("Fechado".into()) } else if livre.is_none() { Some(format!("O Windows não entrega o som do {nome_t} separado{}.", if st.pc.load(SeqCst) { ", mas ele entra no clipe junto com o resto" } else { ". Para ele entrar no clipe, escolha “Tudo o que sai no meu fone”" })) } else { None });
                 livre.or(c.first().cloned())
             }
         };
