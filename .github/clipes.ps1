@@ -35,7 +35,9 @@ Espera 'o freio desliga quando pesa' { (Conf 'g_teste') -like '*a placa demorou*
 if ((Conf 'grava') -ne '[["0"]]') { throw 'Reprovou e continuou ligada' }
 Remove-Item "$tmp/nv-lento"
 # sem peso: passa e sobe a qualidade
+Fecha $p
 Banco "DELETE FROM settings WHERE k='g_teste'" | Out-Null; Banco "UPDATE settings SET v='1' WHERE k='grava'" | Out-Null
+$p = Start-Process ./Tsuzuku.exe -ArgumentList '--bandeja' -PassThru; Start-Sleep 3
 Jogo; Lol 900 'PRACTICETOOL'
 Espera 'passa no teste' { (Conf 'g_teste') -like '*\"ok\":true*' } 80
 Conf 'g_teste'

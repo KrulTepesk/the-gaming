@@ -330,6 +330,9 @@ fn resultado(app: &AppHandle, a: &App, ok: bool, leve: bool, erro: &str, freio: 
         }
     }
     mudou();
+    if !ok {
+        let _ = crate::teclas(app, a); // solta o atalho
+    }
     let (t, b) = match (ok, leve) {
         (true, false) => ("A gravação passou no teste", "Agora ela liga sozinha nas suas partidas."),
         (true, true) => ("A gravação passou no teste, em 720p", "Na qualidade maior ela pesou, então vai gravar em 720p a 30 quadros."),
