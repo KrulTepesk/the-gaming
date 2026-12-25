@@ -1,46 +1,46 @@
 {
-  "versao": "0.12.1",
-  "titulo": "Gravação refeita para não pesar no jogo",
+  "versao": "0.12.2",
+  "titulo": "Discord, TeamSpeak e microfone nos clipes",
   "itens": [
     {
       "tipo": "correcao",
-      "texto": "A gravação dos jogos foi refeita. Agora o jogo sempre passa na frente: antes, o gravador pedia prioridade alta para a placa e o processador."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "O gravador roda separado do app. Se ele travar ou pesar, o Tsuzuku fecha só ele."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "Só a placa de vídeo dedicada grava. Se ela não aceitar, o app avisa e não grava, em vez de usar o processador."
+      "texto": "O som do Discord, do TeamSpeak e do resto do PC agora entra nos clipes. O app grava tudo o que sai no seu fone, sem depender de o Windows separar cada programa."
     },
     {
       "tipo": "novo",
-      "texto": "Freio automático: a gravação começa em 720p, só sobe se o PC estiver folgado e baixa ou desliga sozinha se pesar por alguns segundos."
+      "texto": "Escolha de microfone nas opções da gravação. No automático, o app usa o mesmo que o Discord ou o TeamSpeak estiver usando."
     },
     {
       "tipo": "novo",
-      "texto": "Teste de 3 minutos no Modo Treino do LoL: a gravação vem desligada nesta versão e só vale nas partidas normais depois de passar nele. Ligue na aba Clipes."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "No LoL, a gravação começa só depois do carregamento, com a partida já rolando."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "Miniaturas e a análise dos clipes esperam a partida acabar."
+      "texto": "Conferir antes de jogar: uma barra para cada som mostra, ao vivo, o que está chegando do jogo, dos microfones, do Discord e do TeamSpeak."
     },
     {
       "tipo": "novo",
-      "texto": "Relatório da gravação, segundo a segundo, para descobrir o que aconteceu se algo der errado."
+      "texto": "Você decide o que entra no clipe: tudo o que sai no fone, ou só o jogo e a conversa."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Se um som não chegar durante a partida, o app avisa na aba Clipes e escreve no relatório, em vez de deixar a faixa de fora sem dizer nada."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Clipes com o som baixo demais ficam mais altos sozinhos, sem estourar."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "O player mostra o nome de cada faixa de som dos clipes gravados pelo Tsuzuku."
+    },
+    {
+      "tipo": "correcao",
+      "texto": "Cortar e Diminuir somavam o som do jogo duas vezes nos clipes com várias faixas."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.1/Tsuzuku.exe",
-    "sha256": "a18e408f68419eadc54399c4c44628694a40d6a555b0bd306dfc15c1c0243ade"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.2/Tsuzuku.exe",
+    "sha256": "bf2d9a7f58abb0ab06d87456cf9575fd16605ddefef255a430709b6b526e727a"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.1/Tsuzuku-Instalador.exe",
-    "sha256": "e02d3440f5f570d47ea350e0741b00066a046a1ee13b87b489f100304b08c3dc"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.2/Tsuzuku-Instalador.exe",
+    "sha256": "09d88356ecf3fa8e4ce796982f58a0157d570ba7f72d555377d0a59e547a86b1"
   }
 }
