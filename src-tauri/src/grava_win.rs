@@ -12,14 +12,12 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::{MonitorFromWindow, HMONITOR, MONITOR_DEFAULTTONEAREST};
-use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::Variant::{VARIANT, VT_BLOB};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::System::WinRT::Direct3D11::*;
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -34,7 +32,7 @@ pub fn agora() -> i64 {
     (c as i128 * SEG as i128 / f as i128) as i64
 }
 
-fn liga_com() {
+pub(super) fn liga_com() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
@@ -42,7 +40,7 @@ fn liga_com() {
 }
 
 /// (pid, pai, nome em minusculas)
-fn processos() -> Vec<(u32, u32, String)> {
+pub(super) fn processos() -> Vec<(u32, u32, String)> {
     let mut v = vec![];
     unsafe {
         let Ok(h) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };
@@ -56,12 +54,6 @@ fn processos() -> Vec<(u32, u32, String)> {
         let _ = CloseHandle(h);
     }
     v
-}
-
-/// O primeiro da familia: o Discord abre varios processos com o mesmo nome.
-fn raiz(nomes: &[&str]) -> Option<u32> {
-    let l = processos();
-    l.iter().find(|p| nomes.contains(&&*p.2) && !l.iter().any(|x| x.0 == p.1 && x.2 == p.2)).map(|p| p.0)
 }
 
 /// A maior janela visivel dos programas do jogo.
@@ -120,7 +112,7 @@ fn na_frente(a: Alvo) -> bool {
     }
 }
 
-/// Um toque curto para avisar que salvou. O clipe nao pega: so o som do jogo e gravado.
+/// Um toque curto para avisar que salvou. 
 pub fn toca(ok: bool) {
     use windows::Win32::Media::Audio::{PlaySoundW, SND_MEMORY, SND_NODEFAULT, SND_SYNC};
     let notas: &[(f32, usize)] = if ok { &[(880.0, 3400), (1318.5, 6200)] } else { &[(330.0, 4200), (262.0, 6800)] };
@@ -145,20 +137,9 @@ pub fn toca(ok: bool) {
 }
 
 pub fn fios(alvo: Alvo, cfg: &Cfg, st: &Arc<Estado>) -> Vec<std::thread::JoinHandle<()>> {
-    let mut v = vec![];
-    let mut faixa = |nome: &'static str, f: Fonte| {
-        let t = Arc::new(Mutex::new(Trilha::nova(nome, cfg.guarda + 2)));
-        st.sons.lock().unwrap().push(t.clone());
-        let st = st.clone();
-        v.push(std::thread::spawn(move || som(&st, &t, f)));
-    };
-    faixa("Jogo", Fonte::Processo(alvo.pid));
-    if cfg.mic {
-        faixa("Microfone", Fonte::Microfone);
-    }
-    if cfg.voz {
-        faixa("Discord", Fonte::Programa(&["discord.exe", "discordcanary.exe", "discordptb.exe"]));
-        faixa("TeamSpeak", Fonte::Programa(&["teamspeak.exe", "ts3client_win64.exe"]));
+    let mut v = som::fios(alvo, cfg, st);
+    if cfg.so_som {
+        return v;
     }
     let (st, cfg) = (st.clone(), cfg.clone());
     v.push(std::thread::spawn(move || {
@@ -170,117 +151,6 @@ pub fn fios(alvo: Alvo, cfg: &Cfg, st: &Arc<Estado>) -> Vec<std::thread::JoinHan
         st.acabou.store(true, SeqCst);
     }));
     v
-}
-
-/* ---------- som ---------- */
-
-#[derive(Clone, Copy)]
-enum Fonte {
-    Processo(u32),
-    Programa(&'static [&'static str]),
-    Microfone,
-}
-
-#[implement(IActivateAudioInterfaceCompletionHandler)]
-struct Pronto(std::sync::mpsc::Sender<()>);
-impl IActivateAudioInterfaceCompletionHandler_Impl for Pronto_Impl {
-    fn ActivateCompleted(&self, _: Ref<'_, IActivateAudioInterfaceAsyncOperation>) -> Result<()> {
-        let _ = self.0.send(());
-        Ok(())
-    }
-}
-
-/// O som de um programa so (e dos processos que ele abriu).
-unsafe fn do_processo(pid: u32) -> Result<IAudioClient> {
-    let mut p = AUDIOCLIENT_ACTIVATION_PARAMS { ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK, ..Default::default() };
-    p.Anonymous.ProcessLoopbackParams = AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS { TargetProcessId: pid, ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE };
-    // o Windows tentaria soltar a memoria que e nossa: por isso o ManuallyDrop
-    let mut v = ManuallyDrop::new(PROPVARIANT::default());
-    let i = &mut *v.Anonymous.Anonymous;
-    i.vt = VT_BLOB;
-    i.Anonymous.blob = BLOB { cbSize: std::mem::size_of_val(&p) as u32, pBlobData: &mut p as *mut _ as *mut u8 };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let h: IActivateAudioInterfaceCompletionHandler = Pronto(tx).into();
-    let op = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, &IAudioClient::IID, Some(&*v), &h)?;
-    rx.recv_timeout(Duration::from_secs(5)).map_err(|_| Error::from(E_FAIL))?;
-    let (mut hr, mut o) = (HRESULT(0), None);
-    op.GetActivateResult(&mut hr, &mut o)?;
-    hr.ok()?;
-    o.ok_or(Error::from(E_FAIL))?.cast()
-}
-
-unsafe fn do_microfone() -> Result<IAudioClient> {
-    let e: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-    e.GetDefaultAudioEndpoint(eCapture, eConsole)?.Activate(CLSCTX_ALL, None)
-}
-
-/// Fica pegando o som ate mandarem parar. Se o aparelho ou o programa sumir, tenta de novo.
-fn som(st: &Estado, t: &Mutex<Trilha>, f: Fonte) {
-    liga_com();
-    while !st.para.load(SeqCst) {
-        let alvo = match f {
-            Fonte::Processo(p) => Some(p),
-            Fonte::Programa(n) => raiz(n),
-            Fonte::Microfone => Some(0),
-        };
-        if let Some(p) = alvo {
-            if let Err(e) = unsafe { ouve(st, t, f, p) } {
-                st.desligados.fetch_add(1, SeqCst);
-                if std::env::var("TG_AUTOTESTE").is_ok() {
-                    eprintln!("som {}: {e}", t.lock().unwrap().nome);
-                }
-            }
-        }
-        for _ in 0..15 {
-            if st.para.load(SeqCst) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-    }
-}
-
-unsafe fn ouve(st: &Estado, t: &Mutex<Trilha>, f: Fonte, pid: u32) -> Result<()> {
-    let mic = matches!(f, Fonte::Microfone);
-    let c = if mic { do_microfone()? } else { do_processo(pid)? };
-    let fmt = WAVEFORMATEX { wFormatTag: WAVE_FORMAT_PCM as u16, nChannels: 2, nSamplesPerSec: 48_000, nAvgBytesPerSec: 192_000, nBlockAlign: 4, wBitsPerSample: 16, cbSize: 0 };
-    let fl = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | if mic { 0 } else { AUDCLNT_STREAMFLAGS_LOOPBACK };
-    c.Initialize(AUDCLNT_SHAREMODE_SHARED, fl, 2_000_000, 0, &fmt, None)?;
-    let ev = Owned::new(CreateEventW(None, false, false, None)?);
-    c.SetEventHandle(*ev)?;
-    let g: IAudioCaptureClient = c.GetService()?;
-    c.Start()?;
-    let mut vivo = std::time::Instant::now();
-    let proc = if mic { None } else { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().map(|h| Owned::new(h)) };
-    while !st.para.load(SeqCst) {
-        WaitForSingleObject(*ev, 200);
-        loop {
-            let (mut p, mut n, mut fl, mut q) = (std::ptr::null_mut(), 0, 0, 0u64);
-            if g.GetNextPacketSize()? == 0 {
-                break;
-            }
-            g.GetBuffer(&mut p, &mut n, &mut fl, None, Some(&mut q))?;
-            let q = if q == 0 { agora() - n as i64 * SEG / 48_000 } else { q as i64 };
-            if n > 0 {
-                let mut t = t.lock().unwrap();
-                if fl & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
-                    t.poe(q, &vec![0; n as usize * 2]);
-                } else {
-                    t.poe(q, std::slice::from_raw_parts(p as *const i16, n as usize * 2));
-                }
-            }
-            g.ReleaseBuffer(n)?;
-        }
-        // o programa fechou: volta e procura de novo
-        if vivo.elapsed() > Duration::from_secs(3) {
-            vivo = std::time::Instant::now();
-            if proc.as_ref().is_some_and(|h| WaitForSingleObject(**h, 0) == WAIT_OBJECT_0) {
-                break;
-            }
-        }
-    }
-    let _ = c.Stop();
-    Ok(())
 }
 
 /// AAC 192 kbps: (configuracao, pacotes, amostras de sobra no comeco).

@@ -496,10 +496,11 @@ function gravF(){
   if(!g.liga){
     if(t.ok===false)return conf.g_visto==='1'?'':fx(0,'A gravação não passou no teste, então deixei desligada',`${esc(t.erro)}${t.freio?` Motivo: ${esc(t.freio)}.`:''}`,`<button class="bt" data-a="gravr">Ver o relatório</button><button class="bt" data-a="gravt">Testar de novo</button>${nao}`);
     return conf.g_visto==='1'?'':fx(0,'O app pode gravar suas jogadas','Ele guarda sozinho as suas sequências no LoL e, em qualquer jogo, um atalho salva o que acabou de acontecer. Antes de valer nas partidas, ele passa por um teste de 3 minutos no Modo Treino.',`<button class="bt p" data-a="grav">Ligar a gravação</button>${nao}`)}
+  const av=(gr.avisos||[]).map(a=>` ${esc(a)}`).join('');
   if(gr.testando)return fx(gr.grava,'Testando os quadros por segundo','Continue no jogo.',op);
   if(gr.grava){
-    if(gr.falta>=0&&!t.ok)return fx(1,`Teste da gravação: ${gr.falta?`faltam ${gTempo(gr.falta)}`:'terminando'}`,'Jogue normalmente, com lutas e habilidades. Se pesar, ela baixa a qualidade ou desliga sozinha.',op);
-    return fx(1,`Gravando ${esc(gr.jogo)}`,`${g.tecla?`${g.tecla} guarda`:'O botão guarda'} os últimos ${gTempo(g.seg)}.${gr.freio&&!gr.nivel?` Baixei a qualidade porque ${esc(gr.freio)}.`:''}`,`<button class="bt p" data-a="gravc">Guardar agora</button>${op}`)}
+    if(gr.falta>=0&&!t.ok)return fx(1,`Teste da gravação: ${gr.falta?`faltam ${gTempo(gr.falta)}`:'terminando'}`,'Jogue normalmente, com lutas e habilidades. Se pesar, ela baixa a qualidade ou desliga sozinha.'+av,op);
+    return fx(1,`Gravando ${esc(gr.jogo)}`,`${g.tecla?`${g.tecla} guarda`:'O botão guarda'} os últimos ${gTempo(g.seg)}.${gr.freio&&!gr.nivel?` Baixei a qualidade porque ${esc(gr.freio)}.`:''}${av}`,`<button class="bt p" data-a="gravc">Guardar agora</button>${op}`)}
   if(gr.erro)return fx(0,'A gravação parou',esc(gr.erro),`<button class="bt" data-a="gravr">Ver o relatório</button>${op}`);
   if(!t.ok)return gr.aviso==='treino'?fx(0,'Esta partida não está sendo gravada','Falta o teste de 3 minutos, que só roda no Modo Treino do LoL.',op):fx(0,'Falta o teste de 3 minutos','Abra o Modo Treino do LoL e jogue como numa partida, com lutas. O app mede sozinho e avisa o resultado. Até lá, ele não grava partidas normais.',op);
   return fx(0,'Pronto para gravar','Começa sozinho quando a partida começar, depois do carregamento.',op);
@@ -511,8 +512,21 @@ function fpsT(){
   const d=v.perda,igual=d<=Math.max(1,v.varia);
   return`<p>${igual?`Sem diferença que dê para notar em ${esc(v.jogo)}`:`A gravação tirou ${d.toLocaleString('pt-BR',{maximumFractionDigits:1})}% em ${esc(v.jogo)}`}: ${n1(Math.round(v.com))} quadros por segundo gravando e ${n1(Math.round(v.sem))} sem gravar. Nos piores momentos, ${n1(Math.round(v.com1))} e ${n1(Math.round(v.sem1))}.</p>`;
 }
+/* o medidor: uma barra para cada som, para conferir antes de jogar */
+let sM=null,sMt=0;
+const sBar=a=>Math.max(0,Math.min(100,Math.round(100+20*Math.log10(Math.max(a,1)/32768)/60*100)));
+function sonsD(){
+  const e=$('#mede');if(!e)return;const b=$('[data-a=somt]');if(b)b.textContent=sM?'Parar':'Testar os sons';
+  if(!sM){e.innerHTML='';return}
+  const l=[...sM.sons];if(!sM.jogo)l.splice(1,0,{nome:'Jogo',aviso:'Nenhum jogo aberto'});
+  const k=l.map(s=>s.nome+s.id+s.de+s.aviso).join('|')+conf.g_micid;
+  if(e.dataset.k!==k){e.dataset.k=k;const sub={Jogo:'Só o jogo','Som do PC':'Tudo o que sai em '};
+    e.innerHTML=l.map(s=>{const m=s.nome==='Microfone',us=m&&conf.g_micid===s.id;return`<div class="sm"><div><b>${m?esc(s.de||'Microfone'):s.nome}</b><span>${esc(s.aviso||(s.nome==='Som do PC'?sub[s.nome]+s.de:m?us?'Escolhido':'Fale para ver a barra mexer':s.nome==='Jogo'?sub.Jogo:'Aberto'))}</span></div><progress max="100" value="0" aria-label="Volume de ${esc(m?s.de:s.nome)}"></progress>${m?`<button class="bt" data-a="micu" data-v="${esc(s.id)}" ${us?'disabled':''}>${us?'Em uso':'Usar'}</button>`:'<span></span>'}</div>`}).join('')}
+  $$('#mede progress').forEach((p,i)=>p.value=Math.max(sBar(l[i].alto||0),p.value-6));
+}
+async function somPara(){if(sM||sMt){sM=null;sMt=0;sonsD();await call('grava_mede',{liga:false})}}
 async function gravJ(){
-  gr=await call('grava_estado');const g=gCf(),L=g.lol,op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
+  gr=await call('grava_estado');const mics=await call('grava_mics').catch(()=>[]),mi=conf.g_micid||'';const g=gCf(),L=g.lol,op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
   const ck=(k,on,l)=>`<input type="checkbox" data-g="${k}" aria-label="${l}" ${on?'checked':''}>`,sel=(k,o,v,l)=>`<select data-g="${k}" style="width:auto" aria-label="${l}">${o.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`,lk=(k,t)=>`<label class="linha"><input type="checkbox" data-gl="${k}" ${L[k]?'checked':''}> ${t}</label>`;
   abre(`${cab('Gravar meus jogos')}
   ${op('Gravar enquanto eu jogo','Os últimos momentos ficam só na memória do PC. Um arquivo só é criado quando sai um clipe.',ck('grava',g.liga,'Gravar enquanto eu jogo'))}
@@ -520,9 +534,13 @@ async function gravJ(){
   ${op('Teste de 3 minutos',g.ts.ok?`Passou ${dataC(g.ts.quando).toLowerCase()}${g.ts.leve?', em 720p a 30 quadros. Na qualidade maior ela pesou.':'.'}`:'Falta fazer, no Modo Treino do LoL. Até lá, partidas normais não são gravadas.',g.ts.ok?'<button class="bt" data-a="gravt">Testar de novo</button>':'')}
   ${op('Atalho para guardar','Funciona dentro do jogo. Um toque curto avisa que salvou.',sel('g_tecla',[...new Set([...TECLAS,g.tecla])].map(k=>[k,k||'Nenhum']),g.tecla,'Atalho'))}
   ${op('Quanto tempo guardar','',sel('g_seg',GSEG.map(x=>[x,gTempo(x)]),g.seg,'Tempo do clipe'))}
-  ${op('Qualidade',`Enquanto grava, usa perto de ${n1(Math.round(({leve:1,boa:2,alta:3.75}[g.q]+.75)*(Math.max(g.seg,90)+15)/10)*10)} MB de memória.`,sel('g_q',[['leve','720p, mais leve'],['boa','1080p'],['alta','1440p, mais pesado']],g.q,'Qualidade'))}
-  ${op('Meu microfone','Vai numa faixa separada, para você tirar na edição se quiser.',ck('g_mic',conf.g_mic!=='0','Gravar o microfone'))}
-  ${op('Discord e TeamSpeak','Também em faixas separadas.',ck('g_voz',conf.g_voz!=='0','Gravar a conversa'))}
+  ${op('Qualidade',`Enquanto grava, usa perto de ${n1(Math.round(({leve:1,boa:2,alta:3.75}[g.q]+.95)*(Math.max(g.seg,90)+15)/10)*10)} MB de memória.`,sel('g_q',[['leve','720p, mais leve'],['boa','1080p'],['alta','1440p, mais pesado']],g.q,'Qualidade'))}
+  <h2>Som</h2>
+  ${op('O que entra no clipe',conf.g_pc==='0'?'Música, navegador e notificações ficam de fora. O Discord e o TeamSpeak dependem de o Windows separar o som deles.':'O jogo, o Discord, o TeamSpeak, a música e as notificações.',sel('g_pc',[['1','Tudo o que sai no meu fone'],['0','Só o jogo e a conversa']],conf.g_pc==='0'?'0':'1','O que entra no clipe'))}
+  ${op('Meu microfone',mi&&!mics.some(m=>m.id===mi)?'O que você escolheu está desligado. Enquanto isso, uso o padrão do Windows.':mi?'Vai também numa faixa separada, para você tirar na edição se quiser.':'No automático, uso o mesmo que o Discord ou o TeamSpeak estiver usando. Vai também numa faixa separada.',ck('g_mic',conf.g_mic!=='0','Gravar o microfone'))}
+  <div class="op" ${conf.g_mic==='0'?'hidden':''}><div><b>Qual microfone</b></div>${sel('g_micid',[['','Automático'],...mics.map(m=>[m.id,esc(m.nome)]),...(mi&&!mics.some(m=>m.id===mi)?[[mi,'O escolhido (desligado)']]:[])],mi,'Qual microfone')}</div>
+  ${op('Faixas do Discord e do TeamSpeak','Cada um numa faixa separada, quando o Windows entrega o som deles.',ck('g_voz',conf.g_voz!=='0','Separar a conversa'))}
+  <div class="op"><div><b>Conferir antes de jogar</b><p>Fale, toque uma música ou entre numa chamada: a barra de cada som precisa mexer.</p></div><button class="bt" data-a="somt">${sM?'Parar':'Testar os sons'}</button></div><div id="mede"></div>
   ${op('Som quando salvar','',ck('g_som',conf.g_som!=='0','Som quando salvar'))}
   <h2>League of Legends</h2><p class="mute" style="margin-bottom:12px">O próprio jogo conta para o app o que você fez. Lances seguidos viram um clipe só, e só entram as suas jogadas.</p>
   ${op('Sequência de abates','',`<select data-gl="multi" style="width:auto" aria-label="Sequência de abates">${[[2,'Double kill ou mais'],[3,'Triple kill ou mais'],[4,'Quadra kill ou mais'],[5,'Só penta kill'],[0,'Não clipar']].map(([a,b])=>`<option value="${a}" ${a===L.multi?'selected':''}>${b}</option>`).join('')}</select>`)}
@@ -795,6 +813,8 @@ const A={
   ler:b=>call('ler',{id:+b.dataset.id}),
   tocar:b=>call('assistir',{id:+b.dataset.id,path:b.dataset.v||null}),lpasta:b=>poeLocal(+b.dataset.id,true),larq:b=>poeLocal(+b.dataset.id,false),ltira:b=>poeLocal(+b.dataset.id,false,true),
   grav:()=>gravJ(),async gravn(){conf.g_visto='1';await call('set_setting',{k:'g_visto',v:'1'});gravP()},gravc:()=>call('grava_clipa'),gravr:()=>call('grava_relatorio'),
+  async somt(){if(sM)return somPara();sMt=1;await call('grava_mede',{liga:true})},
+  async micu(b){const v=b.dataset.v;await call('grava_muda',{k:'g_micid',v});conf.g_micid=v;await gravJ();sonsD()},
   async gravt(){try{await call('grava_testa')}finally{conf.grava='1';delete conf.g_teste;delete conf.g_visto;gr={};gravP();if($('#dlg').open)await gravJ()}},
   async gravf(b){b.disabled=true;gfT='Abrindo o contador do Windows…';$('#fpsr').innerHTML=fpsT();try{await call('grava_fps')}catch(e){b.disabled=false;gfT=null;$('#fpsr').innerHTML='';throw e}},
   async cfica(b){const c=cl.clipes[b.dataset.n];await call('clip_fica',{path:c.path});await render();aviso('Agora ele está com os outros clipes.')},
@@ -874,7 +894,7 @@ document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   else if(t.dataset.g){
     const k=t.dataset.g,v=t.type==='checkbox'?t.checked?'1':'0':t.value,ant=conf[k];conf[k]=v;
     try{await call('grava_muda',{k,v})}catch(x){if(k==='grava')conf.g_visto='1';else conf[k]=ant;await gravJ();gravP();throw x}
-    if(k==='grava'||k==='g_seg'||k==='g_q')await gravJ();gravP();
+    if(['grava','g_seg','g_q','g_pc','g_mic','g_micid'].includes(k))await gravJ();gravP();
   }else if(t.dataset.gl){const L=gCf().lol;L[t.dataset.gl]=t.type==='checkbox'?t.checked:+t.value;conf.g_lol=JSON.stringify(L);await call('grava_muda',{k:'g_lol',v:conf.g_lol})}
   else if(t.dataset.c==='autostart'){try{await call('autostart',{on:t.checked})}catch(x){t.checked=!t.checked;throw x}conf.autostart=t.checked}
   else if(t.dataset.c){const v=t.checked?'1':'0';await call('set_setting',{k:t.dataset.c,v});conf[t.dataset.c]=v;if(t.dataset.c==='comfundo')tema();if(t.dataset.c==='navegador')await render()}
@@ -977,6 +997,7 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
   const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};L('ir',()=>tenta(alvo));
   L('g_teste',e=>{conf.g_teste=JSON.stringify(e.payload);if(!e.payload.ok){conf.grava='0';delete conf.g_visto}gravP()});
+  L('sons',e=>{if(!sMt)return;sM=e.payload?.sons?e.payload:null;if(!e.payload)sMt=0;sonsD()});$('#dlg').addEventListener('close',()=>tenta(somPara));
   L('gravando',e=>{gr={...e.payload};gravP()});
   L('clipou',e=>tenta(async()=>{const c=e.payload;if(c.erro)throw c.erro;if(pag==='clipes'&&!escm)await render();
     if(c.tipo!=='talvez')aviso(`Clipe salvo: ${c.nome||c.jogo}.`,'Assistir',()=>tenta(()=>call('assistir',{path:c.path,nomes:[c.nome||c.jogo],lista:[c.path],titulo:c.jogo})))}));

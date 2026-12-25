@@ -16,7 +16,13 @@ pub struct Cfg {
     pub fps: u32,
     pub mbps: u32,
     pub mic: bool,
+    /// Qual microfone (o codigo do Windows). Vazio: o que o Discord ou o TeamSpeak estiver usando, ou o de chamadas.
+    pub mic_id: String,
     pub voz: bool,
+    /// Tudo o que sai nos fones, e nao so o jogo e a conversa.
+    pub pc: bool,
+    /// So mede os sons, para o medidor das opcoes: nao grava imagem.
+    pub so_som: bool,
     /// Quanto fica na memoria, em segundos.
     pub guarda: i64,
     /// O teste mostrou que este PC so aguenta o nivel leve.
@@ -134,6 +140,16 @@ pub const PESOU: &str = "A gravação estava pesando no jogo, então desliguei e
 /// Uma faixa de som, 48 kHz estereo, com a hora certa de cada amostra.
 pub struct Trilha {
     pub nome: &'static str,
+    pub grupo: Grupo,
+    /// De onde vem: o codigo do aparelho (microfones e saidas).
+    pub id: String,
+    /// O nome dele para a pessoa.
+    pub de: String,
+    /// Por que nao tem som, se nao tem.
+    pub aviso: Option<String>,
+    /// O mais alto desde a ultima leitura, e quando teve som pela ultima vez.
+    pub alto: u16,
+    pub som_em: i64,
     buf: VecDeque<i16>,
     ini: i64,
     max: usize,
@@ -141,11 +157,23 @@ pub struct Trilha {
     soma: (f64, u32, i64),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grupo {
+    /// Uma saida de som do PC inteira.
+    Pc,
+    Jogo,
+    Voz,
+    Mic,
+}
+
+/// Abaixo disso e silencio.
+pub const MUDO: u16 = 8;
+
 const FOLGA: i64 = SEG / 25; // 40 ms
 
 impl Trilha {
-    pub fn nova(nome: &'static str, guarda: i64) -> Self {
-        Trilha { nome, buf: VecDeque::new(), ini: 0, max: guarda as usize * 96_000, picos: VecDeque::new(), soma: (0.0, 0, 0) }
+    pub fn nova(nome: &'static str, grupo: Grupo, guarda: i64) -> Self {
+        Trilha { nome, grupo, id: String::new(), de: String::new(), aviso: None, alto: 0, som_em: 0, buf: VecDeque::new(), ini: 0, max: guarda as usize * 96_000, picos: VecDeque::new(), soma: (0.0, 0, 0) }
     }
     fn fim(&self) -> i64 {
         self.ini + (self.buf.len() as i64 / 2) * SEG / 48_000
@@ -170,6 +198,11 @@ impl Trilha {
             s = &s[(((-d) as i128 * 48_000 / SEG as i128) as usize * 2).min(s.len())..];
         }
         self.buf.extend(s);
+        let m = s.iter().map(|x| x.unsigned_abs()).max().unwrap_or(0);
+        self.alto = self.alto.max(m);
+        if m > MUDO {
+            self.som_em = t;
+        }
         if self.buf.len() > self.max {
             let n = (self.buf.len() - self.max + 1) & !1;
             self.buf.drain(..n);
@@ -198,23 +231,78 @@ impl Trilha {
                 let k = k as usize;
                 let y = if k < a.len() { a[k] } else if let Some(y) = b.get(k - a.len()) { *y } else { break };
                 *x = y;
-                som |= y.unsigned_abs() > 8;
+                som |= y.unsigned_abs() > MUDO;
             }
         }
         som.then_some(v)
     }
 }
 
-/// Soma as faixas sem estourar.
-pub fn mistura(l: &[Vec<i16>]) -> Vec<i16> {
-    let n = l.iter().map(|x| x.len()).max().unwrap_or(0);
+/// Soma as faixas, cada uma com o seu volume, sem estourar.
+pub fn mistura(l: &[(&[i16], f32)]) -> Vec<i16> {
+    let n = l.iter().map(|x| x.0.len()).max().unwrap_or(0);
     (0..n).map(|i| {
-        let s: f32 = l.iter().map(|x| x.get(i).copied().unwrap_or(0) as f32 / 32768.0).sum();
+        let s: f32 = l.iter().map(|x| x.0.get(i).copied().unwrap_or(0) as f32 / 32768.0 * x.1).sum();
         // ate 0,8 passa igual; acima disso, dobra devagar em vez de cortar
         let a = s.abs();
         let y = if a <= 0.8 { a } else { 0.8 + 0.2 * (1.0 - (-(a - 0.8) / 0.2).exp()) };
         (y.copysign(s) * 32767.0) as i16
     }).collect()
+}
+
+/// Quanto aumentar um som que ficou baixo demais. Nunca abaixa, e nao mexe no que ja esta bom.
+/// `chao`: abaixo desse volume (em dB) e so ruido, entao nao aumenta. `teto`: o maximo, em dB.
+pub fn ganho(l: &[&[i16]], chao: f32, teto: f32) -> f32 {
+    const ALVO: f32 = -20.0;
+    let n = l.iter().map(|x| x.len()).max().unwrap_or(0);
+    let v = |i: usize| l.iter().map(|x| x.get(i).copied().unwrap_or(0) as f32 / 32768.0).sum::<f32>();
+    // o volume de cada meio segundo, e o ponto mais alto de cada 10 ms
+    let (mut vol, mut alto) = (vec![], vec![]);
+    let mut i = 0;
+    while i < n {
+        let f = (i + 48_000).min(n);
+        vol.push(((i..f).map(|k| v(k).powi(2)).sum::<f32>() / (f - i) as f32).sqrt());
+        i = f;
+    }
+    alto.extend((0..n.div_ceil(960)).map(|b| (b * 960..((b + 1) * 960).min(n)).map(|k| v(k).abs()).fold(0.0, f32::max)));
+    vol.sort_by(f32::total_cmp);
+    alto.sort_by(f32::total_cmp);
+    let (Some(a), Some(p)) = (vol.get(vol.len() * 9 / 10), alto.get(alto.len() * 98 / 100)) else { return 1.0 };
+    let db = 20.0 * a.max(1e-7).log10();
+    if db < chao || db > ALVO - 3.0 {
+        return 1.0;
+    }
+    let g = 10f32.powf((ALVO - db).min(teto) / 20.0);
+    g.min(0.9 / p.max(1e-6)).max(1.0)
+}
+
+/// Os sons de um clipe viram as faixas do arquivo. A primeira e a que todo mundo ouve: tudo junto.
+/// `pc`: vale o som inteiro dos fones; se ele nao veio, usa o jogo e a conversa.
+pub fn faixas(l: &[(&'static str, Grupo, Vec<i16>)], pc: bool) -> Vec<(&'static str, Vec<i16>)> {
+    let do_grupo = |g: &[Grupo]| l.iter().filter(|x| g.contains(&x.1)).map(|x| &x.2[..]).collect::<Vec<_>>();
+    let (saida, mic) = (do_grupo(&[Grupo::Pc]), do_grupo(&[Grupo::Mic]));
+    let inteiro = pc && !saida.is_empty();
+    let base = if inteiro { saida } else { do_grupo(&[Grupo::Jogo, Grupo::Voz]) };
+    // o jogo, a conversa e o resto sobem juntos, para continuar na proporcao que a pessoa ouviu
+    let (gb, gm) = (ganho(&base, -75.0, 36.0), ganho(&mic, -50.0, 18.0));
+    let com = |v: &[&'_ [i16]], g: f32| v.iter().map(|x| (x.to_vec(), g)).collect::<Vec<_>>();
+    let soma = |v: Vec<(Vec<i16>, f32)>| mistura(&v.iter().map(|x| (&x.0[..], x.1)).collect::<Vec<_>>());
+    let mut r = vec![];
+    if base.is_empty() && mic.is_empty() {
+        return r;
+    }
+    r.push(("Tudo", soma([com(&base, gb), com(&mic, gm)].concat())));
+    for (n, g, v) in l.iter().filter(|x| x.1 != Grupo::Pc) {
+        r.push((*n, mistura(&[(&v[..], if *g == Grupo::Mic { gm } else { gb })])));
+    }
+    if inteiro && !mic.is_empty() {
+        r.push(("Tudo sem o microfone", soma(com(&base, gb))));
+    }
+    // com um som so, "Tudo" e ele: nao repete
+    if r.len() == 2 && !inteiro {
+        r.remove(0);
+    }
+    r
 }
 
 #[derive(Default)]
@@ -236,6 +324,8 @@ pub struct Estado {
     pub bytes: AtomicU64,
     pub ultimo: AtomicI64,
     pub desligados: AtomicU32,
+    /// O clipe leva o som inteiro dos fones.
+    pub pc: AtomicBool,
     /// O jogo estava na frente no ultimo segundo.
     pub frente: AtomicBool,
     /// Um clipe esta sendo escrito agora.
@@ -300,6 +390,7 @@ pub struct Gravador {
 impl Gravador {
     pub fn liga(alvo: Alvo, cfg: Cfg) -> Gravador {
         let st: Arc<Estado> = Default::default();
+        st.pc.store(cfg.pc, SeqCst);
         let fios = imp::fios(alvo, &cfg, &st);
         Gravador { st, fios }
     }
@@ -342,24 +433,15 @@ fn escreve(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, String>
     }
     let fim = b + (b - a) / (q.len() as i64 - 1).max(1);
     let l: Vec<Arc<Mutex<Trilha>>> = st.sons.lock().unwrap().clone();
-    let (mut nomes, mut pcm) = (vec![], vec![]);
-    for t in l {
-        let t = t.lock().unwrap();
-        if let Some(v) = t.tira(a, fim) {
-            nomes.push(t.nome);
-            pcm.push(v);
-        }
-    }
+    let pcm: Vec<_> = l.iter().filter_map(|t| { let t = t.lock().unwrap(); t.tira(a, fim).map(|v| (t.nome, t.grupo, v)) }).collect();
     let mut sons = vec![];
-    if pcm.len() > 1 {
-        nomes.insert(0, "Tudo");
-        pcm.insert(0, mistura(&pcm));
-    }
-    for (n, p) in nomes.iter().zip(&pcm) {
-        let (asc, pacotes, pula) = imp::aac(p)?;
-        sons.push(Som { nome: n, asc, pacotes, pula });
+    for (nome, p) in faixas(&pcm, st.pc.load(SeqCst)) {
+        let (asc, pacotes, pula) = imp::aac(&p)?;
+        sons.push(Som { nome, asc, pacotes, pula });
     }
     drop(pcm);
+    let quantas = sons.len();
+    st.linha(format!("clipe salvo com: {}", if quantas == 0 { "nenhum som".into() } else { sons.iter().map(|x| x.nome).collect::<Vec<_>>().join(", ") }));
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|_| "Não consegui criar a pasta dos clipes.")?;
     }
@@ -375,12 +457,17 @@ fn escreve(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, String>
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("Não consegui salvar o clipe: {e}"));
     }
-    Ok(Salvo { seg: (fim - a) as f64 / SEG as f64, faixas: nomes.len() })
+    Ok(Salvo { seg: (fim - a) as f64 / SEG as f64, faixas: quantas })
 }
 
 #[cfg(windows)]
 #[path = "grava_win.rs"]
 mod imp;
+#[cfg(windows)]
+#[path = "grava_som.rs"]
+mod som;
+#[cfg(windows)]
+pub use som::microfones;
 #[cfg(not(windows))]
 mod imp {
     use super::*;
@@ -391,6 +478,24 @@ mod imp {
         st.placa.store(true, SeqCst);
         st.frente.store(true, SeqCst);
         let n = c.niveis().len() as u32 - 1;
+        for (nome, g, id, de) in [("Som do PC", Grupo::Pc, "s1", "Fones (HyperX)"), ("Jogo", Grupo::Jogo, "", ""), ("Microfone", Grupo::Mic, "m1", "Microfone (HyperX)"), ("Microfone", Grupo::Mic, "m2", "Microfone (JBL)"), ("Discord", Grupo::Voz, "", ""), ("TeamSpeak", Grupo::Voz, "", "")] {
+            if g == Grupo::Mic && (!c.mic || !c.so_som && id != if c.mic_id.is_empty() { "m1" } else { &c.mic_id }) {
+                continue;
+            }
+            let mut t = Trilha::nova(nome, g, 5);
+            (t.id, t.de) = (id.into(), de.into());
+            t.aviso = match nome { "TeamSpeak" => Some("Fechado".into()), "Microfone" if id == "m2" => Some("O microfone está mudo.".into()), _ => None };
+            st.sons.lock().unwrap().push(Arc::new(Mutex::new(t)));
+        }
+        if c.so_som {
+            return vec![std::thread::spawn(move || while !st.para.load(SeqCst) {
+                for t in st.sons.lock().unwrap().iter() {
+                    let mut t = t.lock().unwrap();
+                    if t.aviso.is_none() { t.alto = 3000 + (agora() / 1_000_000 % 9) as u16 * 900; }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(80));
+            })];
+        }
         vec![std::thread::spawn(move || while !st.para.load(SeqCst) {
             // de mentira: sobe depois de 3 s; com o arquivo, pesa e desliga
             if st.quadros.load(SeqCst) == 30 {
@@ -414,9 +519,13 @@ mod imp {
     pub fn toca(_: bool) {}
     pub fn hora() -> String { "00:00:00".into() }
     pub fn janela_steam() -> Option<Alvo> { janela(&[]) }
+    /// (codigo, nome)
+    pub fn microfones() -> Vec<(String, String)> { vec![("m1".into(), "Microfone (HyperX)".into()), ("m2".into(), "Microfone (JBL)".into())] }
 }
 #[allow(unused_imports)] // a prova do gravador usa
 pub use imp::aac;
+#[cfg(not(windows))]
+pub use imp::microfones;
 pub use imp::{agora, hora, janela, janela_steam, toca};
 
 #[cfg(test)]
@@ -424,7 +533,7 @@ mod tests {
     use super::*;
     #[test]
     fn trilha_no_tempo_certo() {
-        let mut t = Trilha::nova("x", 10);
+        let mut t = Trilha::nova("x", Grupo::Jogo, 10);
         t.poe(0, &vec![1000; 96_000]); // 1 s
         t.poe(SEG + 1000, &vec![2000; 9_600]); // quase colado: emenda
         assert_eq!(t.fim(), SEG + SEG / 10);
@@ -444,8 +553,42 @@ mod tests {
     }
     #[test]
     fn mistura_nao_estoura() {
-        let v = mistura(&[vec![30_000, 100, -30_000], vec![30_000, 100, -30_000]]);
+        let v = mistura(&[(&[30_000, 100, -30_000], 1.0), (&[30_000, 100, -30_000], 1.0)]);
         assert!(v[0] > 26_000 && v[1] >= 199 && v[1] <= 200 && v[2] < -26_000);
+    }
+    #[test]
+    fn som_baixo_sobe_e_o_bom_fica() {
+        let tom = |v: f32, n: usize| (0..n).flat_map(|i| { let x = ((i as f32 * 0.05).sin() * v * 32767.0) as i16; [x, x] }).collect::<Vec<i16>>();
+        let db = |v: &[i16]| 10.0 * (v.iter().map(|x| (*x as f64 / 32768.0).powi(2)).sum::<f64>() / v.len() as f64).log10();
+        // como nos clipes dele: o jogo perto de -50 dB
+        let baixo = tom(0.0045, 240_000);
+        assert!((-51.0..-49.0).contains(&db(&baixo)));
+        let g = ganho(&[&baixo], -75.0, 36.0);
+        assert!((-21.0..-19.0).contains(&db(&mistura(&[(&baixo, g)]))), "{g}");
+        assert_eq!(ganho(&[&tom(0.3, 240_000)], -75.0, 36.0), 1.0);
+        assert_eq!(ganho(&[&tom(0.0005, 240_000)], -50.0, 18.0), 1.0, "chiado de microfone nao sobe");
+        assert_eq!(ganho(&[], -75.0, 36.0), 1.0);
+        // um grito no meio nao pode estourar
+        let mut m = tom(0.02, 240_000);
+        let p = m.len() / 2;
+        m[p..p + 40_000].copy_from_slice(&tom(0.8, 20_000));
+        assert!(ganho(&[&m], -75.0, 36.0) < 1.2);
+    }
+    #[test]
+    fn faixas_do_clipe() {
+        let v = |x: i16| vec![x; 96_000];
+        let n = |l: &[(&'static str, Grupo, Vec<i16>)], pc| faixas(l, pc).into_iter().map(|x| (x.0, x.1[500])).collect::<Vec<_>>();
+        let (p, j, m, d) = (("Som do PC", Grupo::Pc, v(7000)), ("Jogo", Grupo::Jogo, v(4000)), ("Microfone", Grupo::Mic, v(5000)), ("Discord", Grupo::Voz, v(3000)));
+        let perto = |a: Vec<(&str, i16)>, b: &[(&str, i16)]| assert!(a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && (x.1 - y.1).abs() <= 2), "{a:?} {b:?}");
+        // o som do PC ja tem o jogo e o Discord dentro: nao soma duas vezes
+        perto(n(&[p.clone(), j.clone(), m.clone(), d.clone()], true), &[("Tudo", 12000), ("Jogo", 4000), ("Microfone", 5000), ("Discord", 3000), ("Tudo sem o microfone", 7000)]);
+        // o Windows nao separou o Discord: ele continua no "Tudo"
+        perto(n(&[p.clone(), j.clone()], true), &[("Tudo", 7000), ("Jogo", 4000)]);
+        perto(n(&[p.clone(), j.clone(), m.clone(), d.clone()], false), &[("Tudo", 12000), ("Jogo", 4000), ("Microfone", 5000), ("Discord", 3000)]);
+        perto(n(&[j.clone(), d.clone()], true), &[("Tudo", 7000), ("Jogo", 4000), ("Discord", 3000)]);
+        perto(n(&[j.clone()], false), &[("Jogo", 4000)]);
+        perto(n(&[p], true), &[("Tudo", 7000)]);
+        assert!(faixas(&[], true).is_empty());
     }
     #[test]
     fn fila_comeca_no_quadro_chave() {
@@ -486,6 +629,6 @@ mod tests {
         assert_eq!(roda(&mut f, &Medida { novos: 0, ..bom.clone() }, 60, 1), None, "tela parada nao conta");
         assert_eq!(roda(&mut f, &Medida { novos: 5, frente: false, ..bom.clone() }, 60, 1), None);
         assert_eq!(roda(&mut f, &Medida { novos: 12, ..bom.clone() }, 3, 1), Some(Acao::Desce));
-        assert_eq!(Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 1, so_leve: true, direto: false }.niveis(), [(720, 30, 6)]);
+        assert_eq!(Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, mic_id: String::new(), voz: true, pc: true, so_som: false, guarda: 1, so_leve: true, direto: false }.niveis(), [(720, 30, 6)]);
     }
 }

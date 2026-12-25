@@ -267,6 +267,56 @@ pub fn grava(out: &mut impl Write, w: u32, h: u32, q: &[Quadro], fim: i64, sons:
     out.flush()
 }
 
+/// O nome de cada faixa de som, na ordem. O mpv nao le esse nome no MP4, entao o app le.
+#[allow(dead_code)] // a prova do gravador nao usa
+pub fn nomes(p: &std::path::Path) -> Vec<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    fn dentro(b: &[u8]) -> Vec<(&[u8], &[u8])> {
+        let (mut v, mut i) = (vec![], 0);
+        while i + 8 <= b.len() {
+            let n = u32::from_be_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+            if n < 8 || i + n > b.len() {
+                break;
+            }
+            v.push((&b[i + 4..i + 8], &b[i + 8..i + n]));
+            i += n;
+        }
+        v
+    }
+    fn acha<'a>(b: &'a [u8], t: &[u8]) -> Option<&'a [u8]> {
+        dentro(b).into_iter().find(|x| x.0 == t).map(|x| x.1)
+    }
+    let le = || -> std::io::Result<Vec<u8>> {
+        let mut f = std::fs::File::open(p)?;
+        let (fim, mut i) = (f.metadata()?.len(), 0u64);
+        while i + 8 <= fim {
+            let mut h = [0; 16];
+            f.seek(SeekFrom::Start(i))?;
+            f.read_exact(&mut h[..8])?;
+            let mut n = u32::from_be_bytes(h[..4].try_into().unwrap()) as u64;
+            if &h[4..8] == b"moov" && n < 64 << 20 {
+                let mut v = vec![0; n.saturating_sub(8) as usize];
+                f.read_exact(&mut v)?;
+                return Ok(v);
+            }
+            if n == 1 {
+                f.read_exact(&mut h[8..])?;
+                n = u64::from_be_bytes(h[8..].try_into().unwrap());
+            }
+            if n < 8 {
+                break;
+            }
+            i = i.saturating_add(n);
+        }
+        Ok(vec![])
+    };
+    let m = le().unwrap_or_default();
+    dentro(&m).into_iter().filter(|x| x.0 == b"trak").filter_map(|x| {
+        let h = acha(acha(x.1, b"mdia")?, b"hdlr")?;
+        (h.get(8..12)? == b"soun").then(|| acha(x.1, b"udta").and_then(|u| acha(u, b"name")).map(|n| String::from_utf8_lossy(n).trim_matches('\0').to_string()).unwrap_or_default())
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +358,7 @@ mod tests {
         let o = std::process::Command::new("ffprobe").args(["-v", "warning", "-count_frames", "-show_entries", "stream=codec_name,nb_read_frames,duration,r_frame_rate,start_time:stream_tags=handler_name,name:stream_disposition=default", "-of", "compact"]).arg(d.join("o.mp4")).output().unwrap();
         println!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         ff("-xerror -i o.mp4 -map 0 -f null -");
+        assert_eq!(nomes(&d.join("o.mp4")), ["Tudo", "Jogo"]);
+        assert!(nomes(&d.join("v.h264")).is_empty() && nomes(&d.join("nada.mp4")).is_empty());
     }
 }

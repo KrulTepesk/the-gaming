@@ -20,6 +20,13 @@ fn main() {}
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     match a.get(1).map(|x| x.as_str()) {
+        Some("mics") => println!("{:?}", grava::microfones()),
+        // um programa que toca um tom sem parar; "pai" abre outro igual, como o Discord faz
+        Some("tom") => unsafe { tom(a[2].parse().unwrap(), a[3].parse().unwrap()) },
+        Some("pai") => {
+            let mut f = std::process::Command::new(std::env::current_exe().unwrap()).args(["tom", &a[2], &a[3]]).spawn().unwrap();
+            let _ = f.wait();
+        }
         Some("aac") => {
             // silencio, e um tom que comeca exatamente em 1 s: mostra quantas amostras o codificador poe na frente
             let s: Vec<i16> = (0..96_000i32).flat_map(|i| { let v = if i < 48_000 { 0 } else { (((i - 48_000) as f32 * 0.13).cos() * 12_000.0) as i16 }; [v, v] }).collect();
@@ -44,7 +51,7 @@ fn gravar(exe: &str, seg: u64, out: &str, direto: bool) {
     let e = exe.to_lowercase();
     let alvo = (0..50).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); grava::janela(&[e.clone()]) }).expect("sem janela");
     println!("alvo {alvo:?}");
-    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 20, so_leve: false, direto };
+    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, mic_id: std::env::var("TG_MIC").unwrap_or_default(), voz: true, pc: std::env::var("TG_PC").is_err(), so_som: false, guarda: 20, so_leve: false, direto };
     let t = std::time::Instant::now();
     let mut g = grava::Gravador::liga(alvo, cfg);
     for _ in 0..seg {
@@ -58,12 +65,30 @@ fn gravar(exe: &str, seg: u64, out: &str, direto: bool) {
     println!("nivel {} freio {:?}", g.st.nivel.load(SeqCst), g.st.freio.lock().unwrap());
     for t in g.st.sons.lock().unwrap().iter() {
         let t = t.lock().unwrap();
-        println!("  {} picos {:?}", t.nome, t.picos.iter().rev().take(8).map(|x| (x.1 * 1000.0) as i32).collect::<Vec<_>>());
+        println!("  {} de {:?} aviso {:?} picos {:?}", t.nome, t.de, t.aviso, t.picos.iter().rev().take(8).map(|x| (x.1 * 1000.0) as i32).collect::<Vec<_>>());
     }
     let ate = grava::agora();
     let t = std::time::Instant::now();
     println!("salva: {:?} em {} ms", grava::salva(&g.st, ate - 8 * grava::SEG, ate, std::path::Path::new(out)), t.elapsed().as_millis());
     g.para();
+}
+
+#[cfg(windows)]
+unsafe fn tom(hz: u32, seg: u64) {
+    use windows::Win32::Media::Audio::*;
+    let mut w = b"RIFF".to_vec();
+    w.extend(96_036u32.to_le_bytes());
+    w.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    w.extend(48_000u32.to_le_bytes());
+    w.extend(96_000u32.to_le_bytes());
+    w.extend([2, 0, 16, 0]);
+    w.extend(b"data");
+    w.extend(96_000u32.to_le_bytes());
+    for i in 0..48_000 {
+        w.extend((((i as f64 / 48_000.0 * hz as f64 * std::f64::consts::TAU).sin() * 1500.0) as i16).to_le_bytes());
+    }
+    let _ = PlaySoundW(windows::core::PCWSTR(w.as_ptr() as _), None, SND_MEMORY | SND_ASYNC | SND_LOOP);
+    std::thread::sleep(std::time::Duration::from_secs(seg));
 }
 
 #[cfg(windows)]

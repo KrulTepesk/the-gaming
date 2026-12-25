@@ -263,7 +263,8 @@ fn le_info(t: &str) -> Option<Info> {
     let t = t.rsplit("<I|").find(|x| x.contains("|I>"))?.split("|I>").next()?.to_string();
     let p: Vec<&str> = t.splitn(5, '|').collect();
     let n = |i: usize| p.get(i).and_then(|x| x.trim().parse::<f64>().ok()).unwrap_or(0.0);
-    let i = Info { dur: n(0), w: n(1) as u32, h: n(2) as u32, fps: n(3), sons: p.get(4).map(|x| x.matches("\"type\":\"audio\"").count()).unwrap_or(0) };
+    let sons = p.get(4).map(|x| x.matches("\"type\":\"audio\"").count()).unwrap_or(0);
+    let i = Info { dur: n(0), w: n(1) as u32, h: n(2) as u32, fps: n(3), sons };
     (i.dur > 0.0).then_some(i)
 }
 
@@ -336,7 +337,9 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, 
         }
         formas.push((i.w * 1000 / i.h.max(1), ate - de));
         fps = fps.max(i.fps);
-        sons = sons.max(i.sons);
+        // nos clipes do Tsuzuku a primeira faixa ja e a soma das outras: juntar de novo dobraria o jogo
+        let soma = i.sons > 1 && crate::mp4::nomes(v).first().is_some_and(|n| n == "Tudo");
+        sons = sons.max(if soma { 1 } else { i.sons });
         l.push((p.path.clone(), de, ate - de));
     }
     if l.len() > 1 && h > 0 {

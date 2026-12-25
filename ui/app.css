@@ -225,3 +225,4 @@ input[type=range]{accent-color:var(--acc);padding:0;border:0;background:none!imp
 .li.hi{grid-template-columns:52px 44px minmax(0,1fr) auto}.nopc+.nopc{margin-top:12px}[data-aj]>h2{margin-top:26px}[data-aj]>.op:first-of-type{border-top:0}[hidden]{display:none!important}
 .grv{display:flex;align-items:center;gap:12px 18px;flex-wrap:wrap;margin:20px 0 0;padding:14px 18px;background:var(--sup);border-radius:8px}.grv>div{flex:1;min-width:240px}.grv p{color:var(--mute);font-size:14px;margin-top:2px}
 .grv i{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}.grv.on i{background:#e5484d}
+.sm{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,240px) 84px;gap:16px;align-items:center;padding:9px 0}.sm>div b{display:block;overflow-wrap:anywhere}.sm>div span{color:var(--mute);font-size:14px}.sm progress{width:100%}

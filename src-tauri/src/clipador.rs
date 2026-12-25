@@ -89,7 +89,7 @@ fn opcoes(a: &App) -> Opc {
     Opc {
         liga: s("grava").as_deref() == Some("1"),
         seg,
-        cfg: Cfg { altura, mbps, fps: 60, mic: s("g_mic").as_deref() != Some("0"), voz: s("g_voz").as_deref() != Some("0"), guarda: seg.max(90) + 15, so_leve: t["leve"] == true, direto: false },
+        cfg: Cfg { altura, mbps, fps: 60, mic: s("g_mic").as_deref() != Some("0"), mic_id: s("g_micid").unwrap_or_default(), voz: s("g_voz").as_deref() != Some("0"), pc: s("g_pc").as_deref() != Some("0"), so_som: false, guarda: seg.max(90) + 15, so_leve: t["leve"] == true, direto: false },
         regras: Regras::le(s("g_lol")),
         talvez: s("g_talvez").as_deref() != Some("0"),
         som: s("g_som").as_deref() != Some("0"),
@@ -207,7 +207,7 @@ pub fn roda(app: AppHandle, a: App) {
                         tv = Talvez::default();
                         (sem_api, quieto, prova) = (0, None, None);
                         let cfg = Cfg { direto: teste == 2, ..o.cfg.clone() };
-                        match Gravador::liga(al, &cfg, &rel) {
+                        match Gravador::liga(al, &cfg, Some(&rel)) {
                             Ok(g) => *VIVO.lock().unwrap() = Some(Vivo { g, jogo: nome, lol: e_lol, direto: teste == 2 }),
                             Err(e) => {
                                 falhou = Some((al, Instant::now(), 3));
@@ -368,6 +368,8 @@ pub fn estado() -> Value {
             for k in ["quem", "placa", "tam", "nivel", "freio"] {
                 e[k] = g[k].clone();
             }
+            // programa fechado nao e problema
+            e["avisos"] = g["sons"].as_array().into_iter().flatten().filter_map(|s| s["aviso"].as_str()).filter(|a| *a != "Fechado").collect();
         }
     }
     e
@@ -376,6 +378,29 @@ pub fn estado() -> Value {
 /// Tudo o que ajuda a entender um problema.
 pub fn detalhes() -> Value {
     VIVO.lock().unwrap().as_ref().map(|x| x.g.estado()).unwrap_or(Value::Null)
+}
+
+/// O medidor das opcoes: ouve tudo por um tempo e manda o volume de cada som para a tela.
+static MEDE: AtomicI64 = AtomicI64::new(0);
+pub fn medidor(app: AppHandle, a: App, liga: bool) -> Result<(), String> {
+    let vez = MEDE.fetch_add(1, SeqCst) + 1; // o que estiver medindo para
+    if !liga {
+        return Ok(());
+    }
+    let alvo = procura(&a).map(|x| x.0).unwrap_or(Alvo { pid: 0, hwnd: 0 });
+    let cfg = Cfg { so_som: true, mic: true, voz: true, pc: true, mic_id: String::new(), ..opcoes(&a).cfg };
+    let g = Gravador::liga(alvo, &cfg, None)?;
+    std::thread::spawn(move || {
+        let t = Instant::now();
+        while MEDE.load(SeqCst) == vez && t.elapsed() < Duration::from_secs(90) && !g.acabou() {
+            let _ = app.emit("sons", json!({"sons": g.estado()["sons"], "jogo": alvo.pid != 0}));
+            std::thread::sleep(Duration::from_millis(120));
+        }
+        if MEDE.load(SeqCst) == vez {
+            let _ = app.emit("sons", Value::Null);
+        }
+    });
+    Ok(())
 }
 
 /// O atalho: guarda os ultimos segundos.

@@ -743,6 +743,12 @@ async fn duracao(s: State<'_, App>, path: String) -> R<f64> {
     bg(move || Ok(player::mpv(&a).and_then(|m| corte::sonda(&m, &path)).map(|i| i.dur).unwrap_or(0.0))).await
 }
 #[tauri::command]
+async fn faixas_nome(path: String) -> R<Vec<String>> {
+    bg(move || Ok(mp4::nomes(std::path::Path::new(&path)))).await
+}
+
+/// Os momentos barulhentos de um clipe.
+#[tauri::command]
 async fn momentos(s: State<'_, App>, path: String) -> R<Vec<(f64, f64)>> {
     let a = s.inner().clone();
     bg(move || Ok(player::mpv(&a).map(|m| local::momentos(&a.dir, &path, &m)).unwrap_or_default())).await
@@ -1587,7 +1593,7 @@ fn grava_estado() -> Value {
 /// Muda uma escolha da gravacao.
 #[tauri::command]
 fn grava_muda(app: AppHandle, s: State<App>, k: String, v: String) -> R<()> {
-    if !["grava", "g_seg", "g_q", "g_mic", "g_voz", "g_tecla", "g_lol", "g_talvez", "g_som"].contains(&k.as_str()) {
+    if !["grava", "g_seg", "g_q", "g_mic", "g_micid", "g_pc", "g_voz", "g_tecla", "g_lol", "g_talvez", "g_som"].contains(&k.as_str()) {
         return Err("Não conheço essa opção.".into());
     }
     let r = if k == "g_tecla" { troca_tecla(&app, &s, &k, &v) } else { db::set_setting(&s.db.lock().unwrap(), &k, &v).map_err(e) };
@@ -1615,6 +1621,19 @@ fn grava_fps(app: AppHandle, s: State<App>) -> R<()> {
 fn grava_testa(app: AppHandle, s: State<App>) -> R<()> {
     s.db.lock().unwrap().execute("DELETE FROM settings WHERE k='g_teste'", []).map_err(e)?;
     grava_muda(app, s, "grava".into(), "1".into())
+}
+
+/// Os microfones ligados agora.
+#[tauri::command]
+async fn grava_mics() -> R<Value> {
+    bg(|| Ok(grava::microfones().into_iter().map(|(id, nome)| json!({"id": id, "nome": nome})).collect())).await
+}
+
+/// Liga ou desliga o medidor de som das opcoes.
+#[tauri::command]
+async fn grava_mede(app: AppHandle, s: State<'_, App>, liga: bool) -> R<()> {
+    let a = s.inner().clone();
+    bg(move || clipador::medidor(app, a, liga)).await
 }
 
 /// Mostra no Explorador o arquivo com o que aconteceu nas gravacoes.
@@ -2132,8 +2151,8 @@ fn main() {
             items, save_item, del_item, bump, search, import_anilist, import_mal, import_mal_file, mal_agora, pc_games, agenda, sync_now, now_playing, media_cmd, top, history,
             ext_ver, ext_liga, ext_aponta, desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
-            escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
-            grava_estado, grava_muda, grava_clipa, grava_fps, grava_testa, grava_relatorio, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
+            escolhe_musica, quadro, duracao, momentos, faixas_nome, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
+            grava_estado, grava_muda, grava_clipa, grava_fps, grava_testa, grava_relatorio, grava_mics, grava_mede, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
         // paginas do capitulo aberto: http://paginas.localhost/CAPITULO/PAGINA

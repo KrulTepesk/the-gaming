@@ -26,7 +26,7 @@ pub struct Gravador {
 }
 
 impl Gravador {
-    pub fn liga(alvo: Alvo, cfg: &Cfg, relatorio: &Path) -> Result<Arc<Gravador>, String> {
+    pub fn liga(alvo: Alvo, cfg: &Cfg, relatorio: Option<&Path>) -> Result<Arc<Gravador>, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut c = Command::new(exe);
         c.arg("--grava").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -34,7 +34,7 @@ impl Gravador {
         let mut f = c.spawn().map_err(|_| "O Windows não deixou abrir o gravador. O antivírus pode ter bloqueado.")?;
         sys::tie(&f);
         let (mut e, s) = (f.stdin.take().unwrap(), f.stdout.take().unwrap());
-        let o = json!({"pid": alvo.pid, "hwnd": alvo.hwnd as i64, "altura": cfg.altura, "fps": cfg.fps, "mbps": cfg.mbps, "mic": cfg.mic, "voz": cfg.voz, "guarda": cfg.guarda, "so_leve": cfg.so_leve, "direto": cfg.direto, "relatorio": relatorio});
+        let o = json!({"pid": alvo.pid, "hwnd": alvo.hwnd as i64, "altura": cfg.altura, "fps": cfg.fps, "mbps": cfg.mbps, "mic": cfg.mic, "mic_id": cfg.mic_id, "voz": cfg.voz, "pc": cfg.pc, "so_som": cfg.so_som, "guarda": cfg.guarda, "so_leve": cfg.so_leve, "direto": cfg.direto, "relatorio": relatorio});
         writeln!(e, "{o}").map_err(|_| "O gravador não respondeu.")?;
         let g = Arc::new(Gravador { alvo, fala: Mutex::new(Some(e)), filho: Mutex::new(f), v: Default::default(), picos: Default::default(), espera: Default::default(), acabou: AtomicBool::new(false), visto: Mutex::new(Instant::now()), erro: Mutex::new(None) });
         let w = Arc::downgrade(&g);
@@ -152,13 +152,14 @@ pub fn filho() {
     let Some(o) = l.next().and_then(|x| serde_json::from_str::<Value>(&x).ok()) else { return };
     let n = |k: &str| o[k].as_i64().unwrap_or(0);
     let b = |k: &str| o[k] == true;
-    let cfg = Cfg { altura: n("altura") as u32, fps: n("fps") as u32, mbps: n("mbps") as u32, mic: b("mic"), voz: b("voz"), guarda: n("guarda"), so_leve: b("so_leve"), direto: b("direto") };
+    let cfg = Cfg { altura: n("altura") as u32, fps: n("fps") as u32, mbps: n("mbps") as u32, mic: b("mic"), mic_id: o["mic_id"].as_str().unwrap_or("").into(), voz: b("voz"), pc: b("pc"), so_som: b("so_som"), guarda: n("guarda"), so_leve: b("so_leve"), direto: b("direto") };
     let rel = o["relatorio"].as_str().map(PathBuf::from);
+    let ritmo = if cfg.so_som { 120 } else { 500 };
     let mut g = grava::Gravador::liga(Alvo { pid: n("pid") as u32, hwnd: n("hwnd") as isize }, cfg);
     let st = g.st.clone();
     let fim = Arc::new(AtomicBool::new(false));
     let (s2, f2) = (st.clone(), fim.clone());
-    let conta = std::thread::spawn(move || conta(&s2, &f2, rel));
+    let conta = std::thread::spawn(move || conta(&s2, &f2, rel, ritmo));
     for v in l.filter_map(|x| serde_json::from_str::<Value>(&x).ok()) {
         if v["para"] == true {
             g.para();
@@ -186,7 +187,7 @@ fn escreve(v: &Value) {
 }
 
 /// Conta para o app como esta a gravacao e escreve o relatorio.
-fn conta(st: &Estado, fim: &AtomicBool, rel: Option<PathBuf>) {
+fn conta(st: &Estado, fim: &AtomicBool, rel: Option<PathBuf>, ritmo: u64) {
     let mut ate: HashMap<&'static str, i64> = HashMap::new();
     if let Some(p) = &rel {
         // guarda as ultimas partidas, sem crescer para sempre
@@ -213,8 +214,14 @@ fn conta(st: &Estado, fim: &AtomicBool, rel: Option<PathBuf>) {
         }
         anota(std::mem::take(&mut *st.linhas.lock().unwrap()));
         let mut picos = serde_json::Map::new();
+        let mut sons = vec![];
         for t in st.sons.lock().unwrap().iter() {
-            let t = t.lock().unwrap();
+            let mut t = t.lock().unwrap();
+            sons.push(json!({"nome": t.nome, "id": t.id, "de": t.de, "alto": std::mem::take(&mut t.alto), "aviso": t.aviso}));
+            // so estes dois servem para achar os momentos barulhentos
+            if !["Jogo", "Microfone"].contains(&t.nome) {
+                continue;
+            }
             let u = ate.entry(t.nome).or_insert(0);
             let l: Vec<Value> = t.picos.iter().filter(|x| x.0 > *u).map(|x| json!([x.0, x.1])).collect();
             *u = t.picos.back().map(|x| x.0).unwrap_or(*u);
@@ -223,12 +230,12 @@ fn conta(st: &Estado, fim: &AtomicBool, rel: Option<PathBuf>) {
         let acabou = st.acabou.load(SeqCst);
         let e = json!({"quadros": st.quadros.load(SeqCst), "novos": st.novos.load(SeqCst), "perdidos": st.perdidos.load(SeqCst), "mb": st.bytes.load(SeqCst) / 1_000_000,
             "quem": *st.quem.lock().unwrap(), "placa": st.placa.load(SeqCst), "tam": *st.tam.lock().unwrap(), "nivel": st.nivel.load(SeqCst), "frente": st.frente.load(SeqCst), "freio": *st.freio.lock().unwrap(),
-            "erro": *st.erro.lock().unwrap(), "acabou": acabou, "desde": st.video.lock().unwrap().front().map(|x| x.t), "picos": picos});
+            "erro": *st.erro.lock().unwrap(), "acabou": acabou, "desde": st.video.lock().unwrap().front().map(|x| x.t), "picos": picos, "sons": sons});
         escreve(&e);
         if ultima {
             return;
         }
         ultima = fim.load(SeqCst);
-        std::thread::sleep(Duration::from_millis(if ultima { 0 } else { 500 }));
+        std::thread::sleep(Duration::from_millis(if ultima { 0 } else { ritmo }));
     }
 }

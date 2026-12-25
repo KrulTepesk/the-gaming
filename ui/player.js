@@ -21,7 +21,9 @@ const nomeV=v=>ehEp()&&v.num!=null?`${v.temp?`T${v.temp} · `:''}Episódio ${n1(
 const LING={pt:'Português',por:'Português',pob:'Português (Brasil)',pb:'Português (Brasil)','pt-br':'Português (Brasil)','pt-pt':'Português (Portugal)',ja:'Japonês',jpn:'Japonês',en:'Inglês',eng:'Inglês','en-us':'Inglês',es:'Espanhol',spa:'Espanhol','es-419':'Espanhol (América Latina)',ko:'Coreano',kor:'Coreano',zh:'Chinês',chi:'Chinês',zho:'Chinês',fr:'Francês',fre:'Francês',fra:'Francês',de:'Alemão',ger:'Alemão',deu:'Alemão',it:'Italiano',ita:'Italiano',ru:'Russo',rus:'Russo',ar:'Árabe',ara:'Árabe'};
 const pt=t=>/^(pt|por|pob|pb)\b/i.test(t.lang||'')||/portugu|brasil|\bpt-?br\b|dublad/i.test(t.title||t['external-filename']||'');
 const faixas=t=>(P['track-list']||[]).filter(x=>x.type===t);
+let nmA=[];
 function nomeF(t){
+  if(t.type==='audio'&&!t.title&&!t.external&&nmA.length>1){const n=nmA[faixas('audio').filter(x=>!x.external).indexOf(t)];if(n)return[n,n==='Tudo'?'Todos os sons juntos':'']}
   const l=LING[(t.lang||'').toLowerCase()]||(t.lang&&t.lang!=='und'?t.lang:'')||(pt(t)?'Português':''),arq=t.external&&(t['external-filename']||'').split(/[\\/]/).pop();
   return[l||t.title||(t.type==='sub'?'Legenda ':'Áudio ')+t.id,[l&&t.title,arq&&'Arquivo: '+arq,t.type==='audio'&&t['demux-channel-count']?({1:'Mono',2:'Estéreo',6:'5.1',8:'7.1'}[t['demux-channel-count']]||t['demux-channel-count']+' canais'):'',t.forced?'Só placas':''].filter(Boolean).join(' · ')];
 }
@@ -270,7 +272,7 @@ async function comeca(){
   const L=T.event.listen;
   await L('pl_pct',e=>{if(carregou)return;espera('Preparando o player','Só na primeira vez: são 44 MB, e depois ele abre na hora.');$('#eb').classList.add('on');$('#eb u').style.width=e.payload+'%'});
   await L('pl',e=>{const{n,v}=e.payload;
-    if(n==='file-loaded'){carregou=true;subiu=null;espera(null);aplica();acorda();buscaMom();return}
+    if(n==='file-loaded'){carregou=true;subiu=null;espera(null);aplica();acorda();buscaMom();nmA=[];{const p=F.videos[F.idx]?.path;if(p&&F.kind==='clipe')call('faixas_nome',{path:p}).then(l=>{if(F.videos[F.idx]?.path===p)nmA=l}).catch(()=>{})}return}
     if(n==='end-file'){if(v==='error')espera('Não deu para abrir o vídeo','O arquivo pode estar incompleto ou corrompido.',true);return}
     if(n==='fechou'){carregou=false;espera('O player fechou','Clique para abrir de novo.',true);return}
     P[n]=v;V[n]?.()});
