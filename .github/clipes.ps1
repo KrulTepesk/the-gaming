@@ -21,7 +21,7 @@ $p = Start-Process ./Tsuzuku.exe -ArgumentList '--bandeja' -PassThru
 Espera 'cria o banco' { Test-Path "$env:TG_DIR/dados.db" }; Start-Sleep 3
 Stop-Process -Id $p.Id -Force; Start-Sleep 1
 # quem ja usava a gravacao antiga
-Banco "INSERT OR REPLACE INTO settings(k,v) VALUES('grava','1'),('g_seg','15')" | Out-Null; Banco "DELETE FROM settings WHERE k='g_v'" | Out-Null
+Banco "INSERT OR REPLACE INTO settings(k,v) VALUES('grava','1'),('g_seg','15'),('g_talvez','0')" | Out-Null; Banco "DELETE FROM settings WHERE k='g_v'" | Out-Null
 $p = Start-Process ./Tsuzuku.exe -ArgumentList '--bandeja' -PassThru
 Espera 'a gravacao nova chega desligada' { (Conf 'grava') -eq '[["0"]]' -and (Conf 'g_v') -eq '[["2"]]' }
 Copy-Item prova/target/release/prova.exe 'League of Legends.exe'
@@ -57,6 +57,7 @@ if ($temsom) { python prova/ouve.py $ult.FullName 'Tudo=700,1318' 'Jogo=1318' 'D
 Get-Process Discord -ErrorAction SilentlyContinue | Stop-Process -Force
 $m = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id }; Write-Host "memoria gravando: $([math]::Round($m.WorkingSetSize/1MB)) MB"
 $l = Get-ChildItem $env:TG_VIDEOS -Recurse -File; $l | ForEach-Object { Write-Host "$($_.FullName) $([math]::Round($_.Length/1KB)) KB"; python prova/ve.py $_.FullName 2>$null | Where-Object { $_ -notlike 'IMG*' }; if ($LASTEXITCODE) { throw 'O clipe nao abre' } }
+Banco 'SELECT tipo, nome FROM clips'
 if ($l.Count -ne 2) { throw 'Eram para ser 2 clipes' }
 Set-Content $env:TG_TESTA_FPS 'vai'
 Espera 'conta os quadros com e sem a gravacao' { Test-Path "$env:TG_DIR/fps.json" } 110
