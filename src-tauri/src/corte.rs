@@ -492,7 +492,7 @@ pub fn diminui(app: &AppHandle, a: &App, paths: Vec<String>, menor: bool) -> R<(
         let aviso = |pct: i32| { let _ = app.emit("diminui", json!({"i": i, "de": paths.len(), "pct": pct, "livre": livre})); };
         aviso(0);
         // jogando: espera, para nao pesar no meio da partida
-        while local::JOGANDO.load(Ordering::SeqCst) && !st.para.load(Ordering::SeqCst) {
+        while (local::JOGANDO.load(Ordering::SeqCst) || local::EM_JOGO.load(Ordering::SeqCst)) && !st.para.load(Ordering::SeqCst) {
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
         if st.para.load(Ordering::SeqCst) {

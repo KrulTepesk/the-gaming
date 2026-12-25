@@ -106,9 +106,10 @@ pub fn janela_steam() -> Option<Alvo> {
     }
 }
 
-/// Salvar pode esperar: o jogo passa na frente.
-pub fn calmo() {
-    unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
+/// A hora no relogio da pessoa, para o relatorio.
+pub fn hora() -> String {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    format!("{:02}/{:02} {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wHour, t.wMinute, t.wSecond)
 }
 
 fn na_frente(a: Alvo) -> bool {
@@ -162,14 +163,8 @@ pub fn fios(alvo: Alvo, cfg: &Cfg, st: &Arc<Estado>) -> Vec<std::thread::JoinHan
     let (st, cfg) = (st.clone(), cfg.clone());
     v.push(std::thread::spawn(move || {
         liga_com();
-        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
-        let mut r = unsafe { video(&st, alvo, &cfg, true) };
-        // a placa abriu mas nao entregou nada: tenta de novo sem ela
-        if r.is_err() && st.quadros.load(SeqCst) == 0 && !st.para.load(SeqCst) {
-            st.cab.lock().unwrap().clear();
-            r = unsafe { video(&st, alvo, &cfg, false) }.map_err(|x| format!("{x} ({})", r.unwrap_err()));
-        }
-        if let Err(e) = r {
+        if let Err(e) = unsafe { video(&st, alvo, &cfg) } {
+            st.linha(format!("parou: {e}"));
             *st.erro.lock().unwrap() = Some(e);
         }
         st.acabou.store(true, SeqCst);
@@ -393,10 +388,18 @@ unsafe fn saida(m: &IMFTransform, id: u32, da: Option<u32>) -> Result<(Option<IM
 
 /* ---------- video ---------- */
 
-/// A placa que esta ligada no monitor do jogo.
-unsafe fn placa(mon: HMONITOR) -> Option<IDXGIAdapter1> {
-    let f: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
-    (0..).map_while(|i| f.EnumAdapters1(i).ok()).find(|a| (0..).map_while(|i| a.EnumOutputs(i).ok()).any(|o| o.GetDesc().is_ok_and(|d| d.Monitor == mon)))
+fn texto(b: &[u16]) -> String {
+    String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())])
+}
+
+/// A placa com mais memoria propria: a dedicada, nunca o video integrado do processador.
+/// Junto vem o nome da placa em que o monitor do jogo esta ligado, para o relatorio.
+unsafe fn placa(mon: HMONITOR) -> (Option<IDXGIAdapter1>, String) {
+    let Ok(f) = CreateDXGIFactory1::<IDXGIFactory1>() else { return (None, String::new()) };
+    let l: Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)> = (0..).map_while(|i| f.EnumAdapters1(i).ok()).filter_map(|a| a.GetDesc1().ok().map(|d| (a, d))).collect();
+    let m = l.iter().find(|a| (0..).map_while(|i| a.0.EnumOutputs(i).ok()).any(|o| o.GetDesc().is_ok_and(|d| d.Monitor == mon))).map(|a| texto(&a.1.Description)).unwrap_or_default();
+    let a = l.into_iter().filter(|a| a.1.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0).max_by_key(|a| a.1.DedicatedVideoMemory).map(|a| a.0);
+    (a, m)
 }
 
 struct D3d {
@@ -404,11 +407,12 @@ struct D3d {
     ctx: ID3D11DeviceContext,
     luid: LUID,
     nome: String,
+    monitor: String,
     video: bool,
 }
 
 unsafe fn d3d(hwnd: HWND) -> R<D3d> {
-    let a = placa(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+    let (a, monitor) = placa(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
     let mut ult = String::new();
     for (ad, tipo, fl) in [
         (a.as_ref(), D3D_DRIVER_TYPE_UNKNOWN, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT),
@@ -430,8 +434,7 @@ unsafe fn d3d(hwnd: HWND) -> R<D3d> {
                 }
                 let x: IDXGIDevice = dev.cast().map_err(|e| e.to_string())?;
                 let d = x.GetAdapter().and_then(|a| a.GetDesc()).map_err(|e| e.to_string())?;
-                let n = d.Description.iter().position(|c| *c == 0).unwrap_or(128);
-                return Ok(D3d { dev, ctx, luid: d.AdapterLuid, nome: String::from_utf16_lossy(&d.Description[..n]), video: fl.contains(D3D11_CREATE_DEVICE_VIDEO_SUPPORT) });
+                return Ok(D3d { dev, ctx, luid: d.AdapterLuid, nome: texto(&d.Description), monitor, video: fl.contains(D3D11_CREATE_DEVICE_VIDEO_SUPPORT) });
             }
             Err(e) => ult = e.to_string(),
         }
@@ -581,12 +584,13 @@ impl Cod {
 }
 
 /// Os codificadores, do melhor para o pior. `true` = na placa.
-unsafe fn codificadores(luid: LUID, sem_placa: bool) -> Vec<(IMFActivate, bool)> {
+unsafe fn codificadores(luid: LUID, processador: bool) -> Vec<(IMFActivate, bool)> {
     let mut v = vec![];
     let e = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
     let o = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_H264 };
     for hw in [true, false] {
-        if hw && sem_placa {
+        // o do processador so existe para o teste automatico: no PC da pessoa, ele pesaria no jogo
+        if !hw && !processador {
             continue;
         }
         let mut at = None;
@@ -615,7 +619,6 @@ struct Conv {
     vc: ID3D11VideoContext,
     en: ID3D11VideoProcessorEnumerator,
     vp: ID3D11VideoProcessor,
-    de: (u32, u32),
 }
 
 fn encaixa(de: (u32, u32), para: (u32, u32)) -> RECT {
@@ -642,7 +645,7 @@ impl Conv {
             c.VideoProcessorSetStreamColorSpace1(&vp, 0, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             c.VideoProcessorSetOutputColorSpace1(&vp, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
         }
-        Ok(Conv { vd, vc, en, vp, de })
+        Ok(Conv { vd, vc, en, vp })
     }
     unsafe fn passa(&self, de: &ID3D11Texture2D, para: &ID3D11Texture2D, camada: u32) -> Result<()> {
         let mut t = D3D11_TEXTURE2D_DESC::default();
@@ -761,19 +764,19 @@ impl Drop for Tela {
 
 const BGRA: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 
-unsafe fn captura(dev: &IDirect3DDevice, hwnd: HWND, monitor: bool, fps: u32) -> Result<Tela> {
+unsafe fn captura(dev: &IDirect3DDevice, hwnd: HWND, fps: u32) -> Result<Tela> {
     let i = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-    let it: GraphicsCaptureItem = if monitor { i.CreateForMonitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))? } else { i.CreateForWindow(hwnd)? };
+    let it: GraphicsCaptureItem = i.CreateForWindow(hwnd)?;
     let tam = it.Size()?;
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, 2, tam)?;
+    // uma imagem so na fila: o Windows copia a proxima quando esta e devolvida, entao nunca copia mais do que se grava
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, 1, tam)?;
     let ses = pool.CreateCaptureSession(&it)?;
     // sem a borda amarela em volta do jogo (Windows 11)
     if let Ok(o) = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless) {
         let _ = o.get();
     }
     let _ = ses.SetIsBorderRequired(false);
-    // no Windows mais novo, o proprio sistema ja entrega so o necessario
-    let _ = ses.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: SEG / fps as i64 * 9 / 10 });
+    let _ = ses.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: SEG / fps as i64 / 2 });
     ses.StartCapture()?;
     Ok(Tela { pool, ses, tam })
 }
@@ -789,13 +792,55 @@ unsafe fn alocador(m: &IMFDXGIDeviceManager, liga: u32, tam: (u32, u32), fps: u3
     let at = at.ok_or(Error::from(E_FAIL))?;
     at.SetUINT32(&MF_SA_D3D11_BINDFLAGS, liga)?;
     at.SetUINT32(&MF_SA_D3D11_USAGE, D3D11_USAGE_DEFAULT.0 as u32)?;
-    a.InitializeSampleAllocatorEx(4, 12, &at, &tipo_video(&MFVideoFormat_NV12, tam.0, tam.1, fps)?)?;
+    a.InitializeSampleAllocatorEx(4, 8, &at, &tipo_video(&MFVideoFormat_NV12, tam.0, tam.1, fps)?)?;
     // ja pega uma, para saber agora se funciona
     drop(a.AllocateSample()?);
     Ok(a)
 }
 
-unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
+unsafe fn nova_textura(d: &D3d, tam: (u32, u32), nv12: bool) -> Result<ID3D11Texture2D> {
+    let t = D3D11_TEXTURE2D_DESC {
+        Width: tam.0, Height: tam.1, MipLevels: 1, ArraySize: 1,
+        Format: if nv12 { DXGI_FORMAT_NV12 } else { DXGI_FORMAT_B8G8R8A8_UNORM },
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32, CPUAccessFlags: 0, MiscFlags: 0,
+    };
+    let mut x = None;
+    d.dev.CreateTexture2D(&t, None, Some(&mut x))?;
+    x.ok_or(Error::from(E_FAIL))
+}
+
+/// Quem transforma a imagem em video.
+enum Motor {
+    /// Direto no driver da NVIDIA.
+    Nvidia(crate::nvenc::Nv),
+    /// O codificador da placa pelo Windows (AMD, Intel, ou se o direto falhar).
+    Windows(Cod, IMFVideoSampleAllocatorEx),
+    /// So no teste automatico.
+    Processador(Cod),
+}
+
+enum Fim {
+    Acabou,
+    /// Vai para este nivel (ou o mesmo, se o jogo mudou de tamanho).
+    Nivel(usize),
+}
+
+fn cpu() -> i64 {
+    unsafe {
+        let mut t = [FILETIME::default(); 4];
+        let [a, b, c, d] = &mut t;
+        let _ = GetProcessTimes(GetCurrentProcess(), a, b, c, d);
+        [t[2], t[3]].iter().map(|x| (x.dwHighDateTime as i64) << 32 | x.dwLowDateTime as i64).sum()
+    }
+}
+
+fn meio(v: &mut [f32]) -> (f32, f32) {
+    v.sort_by(f32::total_cmp);
+    (v.get(v.len() / 2).copied().unwrap_or(0.0), v.last().copied().unwrap_or(0.0))
+}
+
+unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg) -> R<()> {
     let hwnd = HWND(alvo.hwnd as _);
     let s = |e: Error| format!("A gravação não começou: {e}");
     if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
@@ -803,207 +848,267 @@ unsafe fn video(st: &Estado, alvo: Alvo, cfg: &Cfg, com_placa: bool) -> R<()> {
     }
     let d = d3d(hwnd)?;
     if let Ok(x) = d.dev.cast::<IDXGIDevice>() {
-        // com a placa no limite, a copia pequena passa na frente
-        let _ = x.SetGPUThreadPriority(5);
+        // o jogo passa na frente na placa: se faltar tempo, quem espera e a gravacao
+        let _ = x.SetGPUThreadPriority(-2);
     }
+    st.linha(format!("placa: {} · monitor do jogo ligado em: {}", d.nome, if d.monitor.is_empty() { "?" } else { &d.monitor }));
     let wd: IDirect3DDevice = CreateDirect3D11DeviceFromDXGIDevice(&d.dev.cast::<IDXGIDevice>().map_err(s)?).and_then(|x| x.cast()).map_err(s)?;
-    let mut tela = captura(&wd, hwnd, false, cfg.fps).map_err(s)?;
+    let niveis = cfg.niveis();
+    let mut n = if cfg.direto { niveis.len() - 1 } else { 0 };
+    let mut freio = Freio { freou: cfg.direto, ..Default::default() };
+    loop {
+        let (altura, fps, mbps) = niveis[n];
+        st.nivel.store(n as u32, SeqCst);
+        freio.troca();
+        match nivel(st, alvo, cfg, &d, &wd, (altura, fps, mbps), (n, niveis.len() - 1), &mut freio)? {
+            Fim::Acabou => return Ok(()),
+            Fim::Nivel(x) => {
+                if x < n {
+                    *st.freio.lock().unwrap() = freio.motivo.clone();
+                }
+                n = x;
+            }
+        }
+    }
+}
 
-    // espera a primeira imagem para saber o tamanho de verdade
-    let ini = std::time::Instant::now();
-    let mut ult: Option<Direct3D11CaptureFrame> = None;
-    let mut monitor = false;
-    while ult.is_none() {
+/// Grava num nivel de qualidade ate o jogo fechar, o freio agir ou o jogo mudar de tamanho.
+unsafe fn nivel(st: &Estado, alvo: Alvo, cfg: &Cfg, d: &D3d, wd: &IDirect3DDevice, (altura, fps, mbps): (u32, u32, u32), (n, ultimo): (usize, usize), freio: &mut Freio) -> R<Fim> {
+    let hwnd = HWND(alvo.hwnd as _);
+    let s = |e: Error| format!("A gravação não começou: {e}");
+    let teste = std::env::var("TG_AUTOTESTE").is_ok();
+    let mut tela = captura(wd, hwnd, fps).map_err(s)?;
+    // a primeira imagem diz o tamanho de verdade
+    let mut ini = std::time::Instant::now();
+    let pri = loop {
+        st.pulso.store(agora(), SeqCst);
+        // minimizado nao manda imagem: isso nao e defeito
+        if IsIconic(hwnd).as_bool() {
+            ini = std::time::Instant::now();
+        }
         if st.para.load(SeqCst) || !IsWindow(Some(hwnd)).as_bool() {
-            return Ok(());
+            return Ok(Fim::Acabou);
         }
-        ult = tela.pool.TryGetNextFrame().ok();
-        // tela cheia exclusiva pode nao aparecer pela janela: pega pelo monitor
-        if ult.is_none() && !monitor && ini.elapsed() > Duration::from_secs(4) && na_frente(alvo) {
-            if let Ok(t) = captura(&wd, hwnd, true, cfg.fps) {
-                (tela, monitor) = (t, true);
-            }
+        if let Ok(f) = tela.pool.TryGetNextFrame() {
+            break f;
         }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    let c = ult.as_ref().unwrap().ContentSize().map_err(s)?;
-    let k = (cfg.altura as f64 / c.Height.max(1) as f64).min(1.0);
-    let tam = ((((c.Width as f64 * k) as u32) & !1).clamp(64, 4096), (((c.Height as f64 * k) as u32) & !1).max(64));
+        if ini.elapsed() > Duration::from_secs(60) {
+            return Err("O jogo não entregou imagem para gravar. No jogo, escolha \"sem bordas\" no modo de tela.".into());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let c = pri.ContentSize().map_err(s)?;
+    let de = (c.Width.max(64) as u32, c.Height.max(64) as u32);
+    let k = (altura as f64 / de.1 as f64).min(1.0);
+    let mut tam = ((((de.0 as f64 * k) as u32) & !1).clamp(64, 4096), (((de.1 as f64 * k) as u32) & !1).max(64));
+    let conv = if d.video { Conv::nova(d, de, tam, fps).ok() } else { None };
+    // `fonte`: a imagem ja pronta para codificar. Se o jogo nao mandar nada novo, ela e usada de novo
+    let fonte = match &conv {
+        Some(_) => nova_textura(d, tam, true),
+        None => {
+            tam = if teste && std::env::var("TG_NVENC").is_err() { tam } else { (de.0 & !1, de.1 & !1) };
+            nova_textura(d, de, false)
+        }
+    }.map_err(s)?;
 
-    // tenta a placa; sem ela, o processador
-    let mut dm = None;
-    if d.video {
-        let mut n = 0;
-        if MFCreateDXGIDeviceManager(&mut n, &mut dm).is_ok() && dm.as_ref().is_some_and(|m| m.ResetDevice(&d.dev, n).is_err()) {
-            dm = None;
-        }
+    // direto na NVIDIA; se nao der, o caminho do Windows, sempre na placa
+    let mut falhas = vec![];
+    let mut motor = None;
+    match crate::nvenc::Nv::abre(&d.dev, &fonte, conv.is_none(), tam, fps, mbps) {
+        Ok(x) => motor = Some(Motor::Nvidia(x)),
+        Err(e) => falhas.push(e),
     }
-    let mut cfg = cfg.clone();
-    let mut conv = if d.video { Conv::nova(&d, (c.Width as u32, c.Height as u32), tam, cfg.fps).ok() } else { None };
-    let (mut cod, mut placa, mut tam, mut falhas) = (None, false, tam, vec![]);
-    for (a, hw) in codificadores(d.luid, cfg.sem_placa || !com_placa) {
-        if hw && (dm.is_none() || conv.is_none()) {
-            continue;
-        }
-        if !hw && !cfg.sem_placa {
-            // no processador, menor e mais leve
-            let k = (720.0 / tam.1 as f64).min(1.0);
-            tam = (((tam.0 as f64 * k) as u32) & !1, ((tam.1 as f64 * k) as u32) & !1);
-            (cfg.fps, cfg.mbps) = (30, cfg.mbps.min(6));
-        }
-        match Cod::abre(&a, dm.as_ref().filter(|_| hw), tam.0, tam.1, &cfg) {
-            Ok(x) => {
-                (cod, placa) = (Some(x), hw);
-                break;
-            }
-            Err(e) => falhas.push(e.to_string()),
-        }
-    }
-    let mut cod = cod.ok_or_else(|| format!("Nenhum codificador de vídeo funcionou. {}", falhas.join("; ")))?;
-    *st.quem.lock().unwrap() = format!("{} ({})", d.nome, cod.nome);
-    *st.tam.lock().unwrap() = tam;
-    st.placa.store(placa, SeqCst);
-    st.passo(&format!("vídeo na placa: {}, conversão na placa: {}, falhas: {}", placa, conv.is_some(), falhas.join("; ")));
-    // a conversao fica na placa mesmo quando o codificador nao fica
-    let mut aloc = None;
-    if let (Some(m), Some(_)) = (&dm, &conv) {
-        for liga in [D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_VIDEO_ENCODER.0, D3D11_BIND_RENDER_TARGET.0] {
-            match alocador(m, liga as u32, tam, cfg.fps) {
-                Ok(a) => { aloc = Some(a); break }
-                Err(e) => falhas.push(format!("alocador {liga}: {e}")),
+    let c2 = Cfg { fps, mbps, ..cfg.clone() };
+    if let (None, Some(_)) = (&motor, &conv) {
+        let (mut dm, mut x) = (None, 0);
+        if MFCreateDXGIDeviceManager(&mut x, &mut dm).is_ok() {
+            if let Some(m) = dm.filter(|m| m.ResetDevice(&d.dev, x).is_ok()) {
+                let a = [D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_VIDEO_ENCODER.0, D3D11_BIND_RENDER_TARGET.0].iter().find_map(|l| alocador(&m, *l as u32, tam, fps).map_err(|e| falhas.push(format!("alocador: {e}"))).ok());
+                for (at, _) in codificadores(d.luid, false).into_iter().filter(|_| a.is_some()) {
+                    match Cod::abre(&at, Some(&m), tam.0, tam.1, &c2) {
+                        Ok(x) => { motor = Some(Motor::Windows(x, a.clone().unwrap())); break }
+                        Err(e) => falhas.push(e.to_string()),
+                    }
+                }
             }
         }
     }
-    if placa && aloc.is_none() {
-        return Err(format!("A placa de vídeo não aceitou a gravação. {}", falhas.join("; ")));
+    if motor.is_none() && teste {
+        motor = codificadores(d.luid, true).into_iter().filter(|x| !x.1).find_map(|(at, _)| Cod::abre(&at, None, tam.0, tam.1, &c2).ok()).map(Motor::Processador);
     }
+    let Some(mut motor) = motor else {
+        return Err(format!("A placa de vídeo não aceitou gravar, então não gravei. ({})", falhas.join("; ")));
+    };
+    let quem = match &motor { Motor::Nvidia(x) => format!("NVENC {}", x.versao), Motor::Windows(c, _) | Motor::Processador(c) => c.nome.clone() };
+    st.placa.store(!matches!(motor, Motor::Processador(_)), SeqCst);
+    *st.quem.lock().unwrap() = format!("{} ({quem})", d.nome);
+    st.recomeca(tam);
+    st.linha(format!("nível {n}: {}x{} a {fps} quadros, {mbps} Mbps, com {quem}{}{}", tam.0, tam.1, if conv.is_some() { "" } else { ", sem conversão na placa" }, if falhas.is_empty() { String::new() } else { format!(" (tentou: {})", falhas.join("; ")) }));
 
-    let per = SEG / cfg.fps as i64;
-    let mut prox = agora();
-    let mut vivo = std::time::Instant::now();
+    let per = SEG / fps as i64;
+    let (mut prox, mut novo) = (agora(), Some(pri));
     let (mut copia, mut nv) = (None, vec![]);
-    let (mut conferido, mut torto) = (false, false);
-    let (mut olha, mut erros, mut comecou) = (0u32, 0u32, None::<std::time::Instant>);
+    let (mut conferido, mut erros, mut parado) = (false, 0u32, None::<std::time::Instant>);
+    let (mut m, mut vp, mut va) = (Medida::default(), Vec::<f32>::new(), Vec::<f32>::new());
+    let (mut t_seg, mut t_cpu) = (agora(), cpu());
+    let ms = |a: i64| (agora() - a) as f32 / 10_000.0;
     while !st.para.load(SeqCst) {
+        st.pulso.store(agora(), SeqCst);
         prox += per;
         let f = prox - agora();
         if f > 0 {
             std::thread::sleep(Duration::from_nanos(f as u64 * 100));
-        } else if f < -per * 8 {
+        } else if f < -per * 4 {
+            // ficou para tras: pula, em vez de correr atras do prejuizo
+            m.perdidos += (-f / per) as u32;
             prox = agora();
         }
-        olha += 1;
-        if olha % cfg.fps == 0 && !IsWindow(Some(hwnd)).as_bool() {
-            break;
-        }
-        cod.recolhe(st, &cfg).map_err(s)?;
-        let mut novo = None;
-        while let Ok(f) = tela.pool.TryGetNextFrame() {
-            if let Some(v) = novo.replace(f) {
-                let _ = Direct3D11CaptureFrame::Close(&v);
+        va.push(((agora() - prox).max(0) as f32 / 10_000.0).min(1000.0));
+
+        // um segundo fechado: mede e decide
+        if agora() - t_seg >= SEG {
+            let (dt, c) = ((agora() - t_seg) as f32, cpu());
+            m.cpu = (c - t_cpu) as f32 / dt * 100.0;
+            (t_seg, t_cpu) = (agora(), c);
+            (m.placa, m.placa_max) = meio(&mut vp);
+            (m.atraso, m.atraso_max) = meio(&mut va);
+            vp.clear();
+            va.clear();
+            m.frente = na_frente(alvo) || teste;
+            st.frente.store(m.frente, SeqCst);
+            st.perdidos.fetch_add(m.perdidos as u64, SeqCst);
+            let a = if cfg.direto { Acao::Nada } else { freio.passo(&m, fps, n, ultimo) };
+            st.linha(format!("n{n} imagens {} gravados {} perdidos {} placa {:.1}/{:.0} ms atraso {:.1}/{:.0} ms processador {:.0}%{}", m.novos, m.quadros, m.perdidos, m.placa, m.placa_max, m.atraso, m.atraso_max, m.cpu, if m.frente { "" } else { " (fora do jogo)" }));
+            m = Medida::default();
+            if !IsWindow(Some(hwnd)).as_bool() {
+                break;
             }
-            st.novos.fetch_add(1, SeqCst);
-        }
-        // pelo monitor, so vale com o jogo na frente: o resto da tela nao e gravado
-        if monitor && novo.is_some() && !na_frente(alvo) {
-            novo = None;
-        }
-        if novo.is_some() {
-            vivo = std::time::Instant::now();
-        } else if !monitor && vivo.elapsed() > Duration::from_secs(8) && na_frente(alvo) {
-            // o jogo esta na frente mas a imagem congelou: tela cheia exclusiva
-            vivo = std::time::Instant::now();
-            if let Ok(t) = captura(&wd, hwnd, true, cfg.fps) {
-                (tela, monitor) = (t, true);
-                st.passo("a janela parou de mandar imagem: gravando pelo monitor");
-            }
-        }
-        if let Some(n) = novo {
-            if let Some(v) = ult.replace(n) {
-                let _ = v.Close();
-            }
-        }
-        let f = ult.as_ref().unwrap();
-        let ct = f.ContentSize().map_err(s)?;
-        if (ct.Width, ct.Height) != (tela.tam.Width, tela.tam.Height) && ct.Width > 0 && ct.Height > 0 {
-            // o jogo mudou de tamanho: a proxima imagem ja vem no tamanho novo
-            tela.pool.Recreate(&wd, BGRA, 2, ct).map_err(s)?;
-            tela.tam = ct;
-        }
-        let de = (ct.Width.max(16) as u32, ct.Height.max(16) as u32);
-        // o codificador ainda esta cheio: pula este quadro
-        if cod.ev.is_some() && cod.pede == 0 {
-            for _ in 0..4 {
-                std::thread::sleep(Duration::from_millis(1));
-                cod.recolhe(st, &cfg).map_err(s)?;
-                if cod.pede > 0 {
-                    break;
+            match a {
+                Acao::Nada => {}
+                Acao::Sobe => { st.linha("folgado: sobe a qualidade".into()); return Ok(Fim::Nivel(n + 1)) }
+                Acao::Desce => { st.linha(format!("freio: {} · baixa a qualidade", freio.motivo)); return Ok(Fim::Nivel(n - 1)) }
+                Acao::Para => {
+                    *st.freio.lock().unwrap() = freio.motivo.clone();
+                    st.linha(format!("freio: {} · desliga", freio.motivo));
+                    return Err(PESOU.into());
                 }
             }
-            if cod.pede == 0 {
-                st.perdidos.fetch_add(1, SeqCst);
-                if comecou.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(5) && st.quadros.load(SeqCst) == 0 {
-                    return Err("A placa de vídeo não respondeu à gravação.".into());
-                }
-                continue;
-            }
         }
-        let r = (|| -> Result<()> {
-            let tex = textura(f)?;
-            let x = if let Some(a) = &aloc {
-                if conv.as_ref().is_none_or(|c| c.de != de) {
-                    conv = Some(Conv::nova(&d, de, tam, cfg.fps)?);
+
+        let t = agora();
+        let r = (|| -> R<bool> {
+            let e = |x: Error| x.to_string();
+            // primeiro recolhe o anterior: so depois a imagem pode ser trocada
+            let mut livre = true;
+            match &mut motor {
+                Motor::Nvidia(x) => if let Some((v, t, chave)) = x.recolhe()? {
+                    st.poe_quadro(Quadro { dados: Arc::new(v), t, chave }, cfg.guarda);
+                    m.quadros += 1;
+                },
+                Motor::Windows(x, _) | Motor::Processador(x) => {
+                    let a = st.quadros.load(SeqCst);
+                    x.recolhe(st, &c2).map_err(e)?;
+                    livre = x.ev.is_none() || x.pede > 0;
+                    m.quadros += (st.quadros.load(SeqCst) - a) as u32;
                 }
-                let x = a.AllocateSample()?;
-                let b: IMFDXGIBuffer = x.GetBufferByIndex(0)?.cast()?;
-                let mut p = std::ptr::null_mut();
-                b.GetResource(&ID3D11Texture2D::IID, &mut p)?;
-                let t = ID3D11Texture2D::from_raw(p);
-                conv.as_ref().unwrap().passa(&tex, &t, b.GetSubresourceIndex()?)?;
-                if !conferido {
-                    conferido = true;
-                    let e = confere(&d, (&tex, de), (&t, b.GetSubresourceIndex()?, tam))?;
-                    st.passo(&format!("diferença da conversão na placa: {e:.1}"));
-                    if e > 14.0 {
-                        torto = true;
-                        return Err(Error::from(E_FAIL));
+            }
+            if novo.is_none() {
+                novo = tela.pool.TryGetNextFrame().ok();
+            }
+            if let Some(f) = novo.take() {
+                m.novos += 1;
+                st.novos.fetch_add(1, SeqCst);
+                let ct = f.ContentSize().map_err(e)?;
+                if (ct.Width, ct.Height) != (c.Width, c.Height) && ct.Width >= 64 && ct.Height >= 64 {
+                    let _ = f.Close();
+                    return Err("tamanho".into());
+                }
+                let x = (|| -> Result<()> {
+                    let tex = textura(&f)?;
+                    match &conv {
+                        Some(k) => k.passa(&tex, &fonte, 0)?,
+                        None => {
+                            let q = D3D11_BOX { left: 0, top: 0, front: 0, right: de.0, bottom: de.1, back: 1 };
+                            d.ctx.CopySubresourceRegion(&fonte, 0, 0, 0, 0, &tex, 0, Some(&q));
+                        }
                     }
-                }
-                let b = x.GetBufferByIndex(0)?;
-                b.SetCurrentLength(b.GetMaxLength()?)?;
-                x
-            } else {
-                no_processador(&d, &mut copia, &tex, de, tam, &mut nv)?;
-                amostra(&nv)?
-            };
-            cod.entra(&x, prox, per)
-        })();
-        if torto {
-            if placa {
-                return Err("A placa de vídeo entregou a imagem errada.".into());
+                    if !conferido && conv.is_some() {
+                        conferido = true;
+                        let e = confere(d, (&tex, de), (&fonte, 0, tam))?;
+                        st.linha(format!("conversão na placa: diferença {e:.1}"));
+                        if e > 14.0 {
+                            return Err(Error::new(E_FAIL, "a placa entregou a imagem errada"));
+                        }
+                    }
+                    Ok(())
+                })();
+                // devolve logo, para o Windows nao esperar pela gravacao
+                let _ = f.Close();
+                x.map_err(e)?;
             }
-            (aloc, torto) = (None, false);
-            continue;
-        }
-        match r {
-            Ok(()) => erros = 0,
-            Err(e) => {
-                st.perdidos.fetch_add(1, SeqCst);
-                erros += 1;
-                if erros == 5 && !placa && aloc.is_some() {
-                    aloc = None; // converte no processador
-                    st.passo(&format!("conversão na placa falhou: {e}"));
+            if !livre {
+                return Ok(false);
+            }
+            match &mut motor {
+                Motor::Nvidia(x) => x.manda(prox)?,
+                Motor::Windows(x, a) => {
+                    let q = a.AllocateSample().map_err(e)?;
+                    let b = q.GetBufferByIndex(0).map_err(e)?;
+                    let g: IMFDXGIBuffer = b.cast().map_err(e)?;
+                    let mut p = std::ptr::null_mut();
+                    g.GetResource(&ID3D11Texture2D::IID, &mut p).map_err(e)?;
+                    d.ctx.CopySubresourceRegion(&ID3D11Texture2D::from_raw(p), g.GetSubresourceIndex().map_err(e)?, 0, 0, 0, &fonte, 0, None);
+                    b.SetCurrentLength(b.GetMaxLength().map_err(e)?).map_err(e)?;
+                    x.entra(&q, prox, per).map_err(e)?;
                 }
-                if erros > cfg.fps * 3 {
+                Motor::Processador(x) => {
+                    if conv.is_some() {
+                        let (v, p) = le(d, &fonte, 0).map_err(e)?;
+                        nv.clear();
+                        v.chunks(p).for_each(|l| nv.extend_from_slice(&l[..tam.0 as usize]));
+                    } else {
+                        no_processador(d, &mut copia, &fonte, de, tam, &mut nv).map_err(e)?;
+                    }
+                    x.entra(&amostra(&nv).map_err(e)?, prox, per).map_err(e)?;
+                }
+            }
+            Ok(true)
+        })();
+        vp.push(ms(t));
+        match r {
+            Ok(true) => (erros, parado) = (0, None),
+            Ok(false) => {
+                m.perdidos += 1;
+                if parado.get_or_insert_with(std::time::Instant::now).elapsed() > Duration::from_secs(4) {
+                    return Err("A placa de vídeo parou de responder à gravação.".into());
+                }
+            }
+            Err(e) if e == "tamanho" => {
+                st.linha("o jogo mudou de tamanho: recomeça".into());
+                std::thread::sleep(Duration::from_millis(500));
+                return Ok(Fim::Nivel(n));
+            }
+            Err(e) => {
+                m.perdidos += 1;
+                erros += 1;
+                if erros == 1 {
+                    st.linha(format!("erro: {e}"));
+                }
+                if erros > fps {
                     return Err(format!("A gravação parou: {e}"));
                 }
             }
         }
     }
-    let _ = cod.m.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
-    drop(ult);
-    if let Ok(x) = cod.m.cast::<IMFShutdown>() {
-        let _ = x.Shutdown();
+    match &motor {
+        Motor::Nvidia(_) => {}
+        Motor::Windows(x, _) | Motor::Processador(x) => {
+            let _ = x.m.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+            if let Ok(x) = x.m.cast::<IMFShutdown>() {
+                let _ = x.Shutdown();
+            }
+        }
     }
-    Ok(())
+    tela.tam = c;
+    Ok(Fim::Acabou)
 }

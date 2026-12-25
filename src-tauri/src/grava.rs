@@ -19,8 +19,107 @@ pub struct Cfg {
     pub voz: bool,
     /// Quanto fica na memoria, em segundos.
     pub guarda: i64,
-    /// So para teste: codifica no processador mesmo tendo placa.
-    pub sem_placa: bool,
+    /// O teste mostrou que este PC so aguenta o nivel leve.
+    pub so_leve: bool,
+    /// Comeca direto na qualidade escolhida e nao freia (teste de quadros por segundo).
+    pub direto: bool,
+}
+
+impl Cfg {
+    /// Os niveis, do mais leve ao escolhido: (altura, quadros, Mbps).
+    pub fn niveis(&self) -> Vec<(u32, u32, u32)> {
+        let leve = (720, 30, 6);
+        if self.so_leve { vec![leve] } else { vec![leve, (self.altura, self.fps, self.mbps)] }
+    }
+}
+
+/// O peso da gravacao em um segundo.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Medida {
+    /// Imagens novas que o jogo entregou, quadros gravados e perdidos.
+    pub novos: u32,
+    pub quadros: u32,
+    pub perdidos: u32,
+    /// Tempo parado esperando a placa, em ms: o normal e o pior do segundo.
+    pub placa: f32,
+    pub placa_max: f32,
+    /// Quanto o Windows atrasou para acordar o gravador, em ms.
+    pub atraso: f32,
+    pub atraso_max: f32,
+    /// Uso do processador, em % de um nucleo.
+    pub cpu: f32,
+    pub frente: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Acao {
+    Nada,
+    Sobe,
+    Desce,
+    Para,
+}
+
+/// Decide se a gravacao pode subir, precisa baixar ou tem de desligar.
+#[derive(Default)]
+pub struct Freio {
+    seg: u32,
+    ruins: u32,
+    limpos: u32,
+    normal: Vec<u32>,
+    pub freou: bool,
+    pub motivo: String,
+}
+impl Freio {
+    /// Comecou um nivel: os primeiros segundos nao contam.
+    pub fn troca(&mut self) {
+        (self.seg, self.ruins, self.limpos) = (0, 0, 0);
+        self.normal.clear();
+    }
+    pub fn passo(&mut self, m: &Medida, fps: u32, nivel: usize, ultimo: usize) -> Acao {
+        self.seg += 1;
+        if self.seg <= 3 {
+            return Acao::Nada;
+        }
+        let quadro = 1000.0 / fps as f32;
+        let mut n = self.normal.clone();
+        n.sort_unstable();
+        let base = n.get(n.len() / 2).copied().unwrap_or(0);
+        let motivo = if m.placa > quadro * 0.6 {
+            format!("a placa demorou {:.0} ms por quadro", m.placa)
+        } else if m.atraso > 12.0 {
+            format!("o Windows atrasou {:.0} ms", m.atraso)
+        } else if m.cpu > 70.0 {
+            format!("o gravador usou {:.0}% de um núcleo", m.cpu)
+        } else if m.perdidos * 4 > fps {
+            format!("{} quadros perdidos num segundo", m.perdidos)
+        } else if m.frente && n.len() >= 10 && m.novos >= 3 && m.novos * 5 < base * 2 {
+            // tela parada (carregando, menu) nao conta: ai quase nao chega imagem
+            format!("o jogo caiu de {base} para {} imagens por segundo", m.novos)
+        } else {
+            String::new()
+        };
+        if motivo.is_empty() {
+            self.ruins = 0;
+            self.limpos += 1;
+            if m.frente && m.novos >= 3 {
+                self.normal.push(m.novos);
+                if self.normal.len() > 60 {
+                    self.normal.remove(0);
+                }
+            }
+            if nivel < ultimo && !self.freou && self.seg >= 20 && self.limpos >= 10 {
+                return Acao::Sobe;
+            }
+            return Acao::Nada;
+        }
+        (self.ruins, self.limpos) = (self.ruins + 1, 0);
+        if self.ruins < 3 {
+            return Acao::Nada;
+        }
+        self.motivo = motivo;
+        self.freou = true;
+        if nivel > 0 { Acao::Desce } else { Acao::Para }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +127,9 @@ pub struct Alvo {
     pub pid: u32,
     pub hwnd: isize,
 }
+
+/// O erro que o freio deixa quando desliga.
+pub const PESOU: &str = "A gravação estava pesando no jogo, então desliguei ela nesta partida.";
 
 /// Uma faixa de som, 48 kHz estereo, com a hora certa de cada amostra.
 pub struct Trilha {
@@ -134,23 +236,35 @@ pub struct Estado {
     pub bytes: AtomicU64,
     pub ultimo: AtomicI64,
     pub desligados: AtomicU32,
-    /// O que foi acontecendo, para entender um problema depois.
-    pub passos: Mutex<Vec<String>>,
+    /// O jogo estava na frente no ultimo segundo.
+    pub frente: AtomicBool,
+    /// Quando a captura deu o ultimo sinal de vida.
+    pub pulso: AtomicI64,
+    /// 0 = leve; 1 = a qualidade escolhida.
+    pub nivel: AtomicU32,
+    /// Por que baixou ou desligou.
+    pub freio: Mutex<String>,
+    /// Linhas para o relatorio.
+    pub linhas: Mutex<Vec<String>>,
 }
 
 impl Estado {
+    pub fn linha(&self, t: String) {
+        self.linhas.lock().unwrap().push(t);
+    }
+    /// Outro tamanho de video: o que estava guardado nao cabe no mesmo arquivo.
     #[cfg_attr(not(windows), allow(dead_code))]
-    pub fn passo(&self, t: &str) {
-        let mut v = self.passos.lock().unwrap();
-        if v.len() < 40 {
-            v.push(t.to_string());
-        }
+    pub fn recomeca(&self, tam: (u32, u32)) {
+        let mut v = self.video.lock().unwrap();
+        v.clear();
+        self.cab.lock().unwrap().clear();
+        *self.tam.lock().unwrap() = tam;
     }
     pub fn poe_quadro(&self, q: Quadro, guarda: i64) {
         self.quadros.fetch_add(1, SeqCst);
         self.bytes.fetch_add(q.dados.len() as u64, SeqCst);
-        self.ultimo.store(q.t, SeqCst);
         let mut v = self.video.lock().unwrap();
+        self.ultimo.store(q.t, SeqCst);
         let lim = q.t - guarda * SEG;
         if v.is_empty() && !q.chave {
             return;
@@ -168,31 +282,24 @@ impl Estado {
     }
 }
 
-pub struct Gravador {
-    pub alvo: Alvo,
-    pub st: Arc<Estado>,
-    fios: Vec<std::thread::JoinHandle<()>>,
-}
-
 #[derive(Clone, Debug)]
 pub struct Salvo {
     pub seg: f64,
-    pub faixas: Vec<&'static str>,
+    /// Quantas faixas de som.
+    pub faixas: usize,
+}
+
+/// A gravacao de verdade. No app, ela roda num processo separado (gravador.rs).
+pub struct Gravador {
+    pub st: Arc<Estado>,
+    fios: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Gravador {
     pub fn liga(alvo: Alvo, cfg: Cfg) -> Gravador {
         let st: Arc<Estado> = Default::default();
         let fios = imp::fios(alvo, &cfg, &st);
-        Gravador { alvo, st, fios }
-    }
-    /// De quando ate quando da para salvar agora.
-    pub fn tem(&self) -> Option<(i64, i64)> {
-        let v = self.st.video.lock().unwrap();
-        Some((v.front()?.t, v.back()?.t))
-    }
-    pub fn erro(&self) -> Option<String> {
-        self.st.erro.lock().unwrap().clone()
+        Gravador { st, fios }
     }
     pub fn para(&mut self) {
         self.st.para.store(true, SeqCst);
@@ -213,12 +320,12 @@ pub fn salva(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, Strin
     if let Ok(f) = std::env::var("TG_GRAVA") {
         let _ = path.parent().map(std::fs::create_dir_all);
         std::fs::copy(f, path).map_err(|e| e.to_string())?;
-        return Ok(Salvo { seg: (ate - de) as f64 / SEG as f64, faixas: vec!["Tudo", "Jogo"] });
+        return Ok(Salvo { seg: (ate - de) as f64 / SEG as f64, faixas: 2 });
     }
-    let q: Vec<Quadro> = {
+    let (q, (w, h), cab): (Vec<Quadro>, _, _) = {
         let v = st.video.lock().unwrap();
         let i = v.iter().rposition(|x| x.chave && x.t <= de).or_else(|| v.iter().position(|x| x.chave)).ok_or("Ainda não tem nada gravado.")?;
-        v.iter().skip(i).take_while(|x| x.t <= ate).map(|x| Quadro { dados: x.dados.clone(), t: x.t, chave: x.chave }).collect()
+        (v.iter().skip(i).take_while(|x| x.t <= ate).map(|x| Quadro { dados: x.dados.clone(), t: x.t, chave: x.chave }).collect(), *st.tam.lock().unwrap(), st.cab.lock().unwrap().clone())
     };
     let (Some(a), Some(b)) = (q.first().map(|x| x.t), q.last().map(|x| x.t)) else { return Err("Ainda não tem nada gravado.".into()) };
     if b - a < SEG {
@@ -244,8 +351,6 @@ pub fn salva(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, Strin
         sons.push(Som { nome: n, asc, pacotes, pula });
     }
     drop(pcm);
-    let (w, h) = *st.tam.lock().unwrap();
-    let cab = st.cab.lock().unwrap().clone();
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|_| "Não consegui criar a pasta dos clipes.")?;
     }
@@ -261,7 +366,7 @@ pub fn salva(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, Strin
         let _ = std::fs::remove_file(&tmp);
         return Err(format!("Não consegui salvar o clipe: {e}"));
     }
-    Ok(Salvo { seg: (fim - a) as f64 / SEG as f64, faixas: nomes })
+    Ok(Salvo { seg: (fim - a) as f64 / SEG as f64, faixas: nomes.len() })
 }
 
 #[cfg(windows)]
@@ -275,8 +380,21 @@ mod imp {
         *st.tam.lock().unwrap() = (1920, 1080);
         *st.quem.lock().unwrap() = "NVIDIA de teste".into();
         st.placa.store(true, SeqCst);
+        st.frente.store(true, SeqCst);
+        let n = c.niveis().len() as u32 - 1;
         vec![std::thread::spawn(move || while !st.para.load(SeqCst) {
+            // de mentira: sobe depois de 3 s; com o arquivo, pesa e desliga
+            if st.quadros.load(SeqCst) == 30 {
+                st.nivel.store(n, SeqCst);
+            }
+            if std::path::Path::new("/tmp/tg-pesa").exists() && !c.direto {
+                *st.freio.lock().unwrap() = "a placa demorou 30 ms por quadro".into();
+                *st.erro.lock().unwrap() = Some(PESOU.into());
+                st.acabou.store(true, SeqCst);
+                return;
+            }
             st.poe_quadro(Quadro { dados: Arc::new(vec![0; 100]), t: agora(), chave: true }, c.guarda);
+            st.linha(format!("n{} imagens 60", st.nivel.load(SeqCst)));
             st.novos.fetch_add(1, SeqCst);
             std::thread::sleep(std::time::Duration::from_millis(100));
         })]
@@ -285,12 +403,12 @@ mod imp {
     pub fn agora() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as i64 / 100 }
     pub fn janela(_: &[String]) -> Option<Alvo> { std::env::var("TG_GRAVA").ok().map(|_| Alvo { pid: 1, hwnd: 1 }) }
     pub fn toca(_: bool) {}
-    pub fn calmo() {}
+    pub fn hora() -> String { "00:00:00".into() }
     pub fn janela_steam() -> Option<Alvo> { janela(&[]) }
 }
 #[allow(unused_imports)] // a prova do gravador usa
 pub use imp::aac;
-pub use imp::{agora, calmo, janela, janela_steam, toca};
+pub use imp::{agora, hora, janela, janela_steam, toca};
 
 #[cfg(test)]
 mod tests {
@@ -333,5 +451,32 @@ mod tests {
             e.poe_quadro(Quadro { dados: Arc::new(vec![0]), t: i * SEG / 60, chave: false }, 4);
         }
         assert!(e.video.lock().unwrap().len() < 4_000, "sem quadro-chave, nao cresce sem parar");
+    }
+
+    #[test]
+    fn freio_sobe_desce_e_para() {
+        let bom = Medida { novos: 60, quadros: 60, placa: 0.5, atraso: 0.4, cpu: 4.0, frente: true, ..Default::default() };
+        let roda = |f: &mut Freio, m: &Medida, n: usize, nivel| (0..n).map(|_| f.passo(m, 60, nivel, 1)).find(|a| *a != Acao::Nada);
+        let mut f = Freio::default();
+        assert_eq!(roda(&mut f, &bom, 19, 0), None);
+        assert_eq!(roda(&mut f, &bom, 1, 0), Some(Acao::Sobe));
+        f.troca();
+        // um engasgo solto nao faz nada; tres segundos seguidos, sim
+        let ruim = Medida { placa: 14.0, ..bom.clone() };
+        assert_eq!(roda(&mut f, &bom, 30, 1), None);
+        assert_eq!(roda(&mut f, &ruim, 2, 1), None);
+        assert_eq!(roda(&mut f, &bom, 5, 1), None);
+        assert_eq!(roda(&mut f, &ruim, 3, 1), Some(Acao::Desce));
+        f.troca();
+        assert_eq!(roda(&mut f, &bom, 120, 0), None, "depois de frear, nao sobe mais");
+        assert_eq!(roda(&mut f, &ruim, 3, 0), Some(Acao::Para));
+        assert!(f.motivo.contains("14 ms"));
+        // o jogo despencou, mesmo com o gravador leve
+        let mut f = Freio { freou: true, ..Default::default() };
+        assert_eq!(roda(&mut f, &bom, 30, 1), None);
+        assert_eq!(roda(&mut f, &Medida { novos: 0, ..bom.clone() }, 60, 1), None, "tela parada nao conta");
+        assert_eq!(roda(&mut f, &Medida { novos: 5, frente: false, ..bom.clone() }, 60, 1), None);
+        assert_eq!(roda(&mut f, &Medida { novos: 12, ..bom.clone() }, 3, 1), Some(Acao::Desce));
+        assert_eq!(Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 1, so_leve: true, direto: false }.niveis(), [(720, 30, 6)]);
     }
 }

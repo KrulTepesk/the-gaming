@@ -439,6 +439,8 @@ pub fn miniatura(dir: &Path, path: &str, mpv: Option<PathBuf>) -> Value {
 
 /// Ha um jogo aberto: o adiantamento das miniaturas espera ele fechar.
 pub static JOGANDO: AtomicBool = AtomicBool::new(false);
+/// Uma partida esta rolando de verdade: nem miniatura e feita, para nao pesar.
+pub static EM_JOGO: AtomicBool = AtomicBool::new(false);
 /// A aba Clipes foi aberta: adianta ja, com jogo ou sem.
 pub static ADIANTA: AtomicBool = AtomicBool::new(false);
 
@@ -454,7 +456,7 @@ pub fn adianta(dir: &Path, l: &[Value], mpv: Option<PathBuf>, ruins: &mut std::c
         let k = mini_chave(p, &m);
         usadas.insert(k.clone());
         // o que acabou de mudar pode ainda estar sendo gravado
-        if ruins.contains(&k) || !velho(&m, 10) || (JOGANDO.load(SeqCst) && !aba) || dir.join("minis").join(format!("{k}.jpg")).exists() {
+        if ruins.contains(&k) || !velho(&m, 10) || EM_JOGO.load(SeqCst) || (JOGANDO.load(SeqCst) && !aba) || dir.join("minis").join(format!("{k}.jpg")).exists() {
             continue;
         }
         if mini_faz(dir, p, mpv.as_deref()).is_none() {

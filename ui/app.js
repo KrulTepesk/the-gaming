@@ -487,13 +487,22 @@ async function ligaDisc(fo){const b=$('button',fo);b.disabled=true;try{await cal
 /* ---------- gravação dos jogos ---------- */
 let gr={},gfT=null;
 const TECLAS=['Alt+F8','Alt+F9','Ctrl+Alt+C','F8','F9','F10',''],GSEG=[15,30,60,90,120,180];
-const gCf=()=>({liga:conf.grava==='1',seg:+(conf.g_seg||30),q:conf.g_q||'boa',tecla:conf.g_tecla??'Alt+F8',lol:{multi:2,ace:true,roubo:true,primeiro:false,objetivo:false,...JSON.parse(conf.g_lol||'{}')}});
+const gTs=()=>JSON.parse(conf.g_teste||'{}');
+const gCf=()=>({liga:conf.grava==='1',ts:gTs(),seg:+(conf.g_seg||30),q:conf.g_q||'boa',tecla:conf.g_tecla??'Alt+F8',lol:{multi:2,ace:true,roubo:true,primeiro:false,objetivo:false,...JSON.parse(conf.g_lol||'{}')}});
 const gTempo=s=>s<60?`${s} segundos`:s%60?`${Math.floor(s/60)} min e ${s%60} s`:pl(s/60,'minuto','minutos');
 /* a faixa no alto da página de clipes */
 function gravF(){
-  const g=gCf();
-  if(!g.liga)return conf.g_visto==='1'?'':`<div class="grv"><div><b>O app pode gravar suas jogadas</b><p>Ele guarda sozinho as suas sequências no LoL e, em qualquer jogo, um atalho salva o que acabou de acontecer.</p></div><button class="bt p" data-a="grav">Ligar a gravação</button><button class="lk" data-a="gravn">Agora não</button></div>`;
-  return`<div class="grv ${gr.grava?'on':''}"><i></i><div><b>${gr.testando?'Testando os quadros por segundo':gr.grava?`Gravando ${esc(gr.jogo)}`:gr.erro?'A gravação parou':'Pronto para gravar'}</b><p>${gr.grava?gr.placa?`${g.tecla?`${g.tecla} guarda`:'O botão guarda'} os últimos ${gTempo(g.seg)}.`:'A placa de vídeo não aceitou, então o processador está gravando em 720p. Pode pesar no jogo.':gr.erro?esc(gr.erro):'Começa sozinho quando você abrir um jogo da sua estante.'}</p></div>${gr.grava?`<button class="bt p" data-a="gravc">Guardar agora</button>`:''}<button class="bt" data-a="grav">Opções</button></div>`;
+  const g=gCf(),t=g.ts,fx=(on,h,p,b)=>`<div class="grv ${on?'on':''}">${g.liga?'<i></i>':''}<div><b>${h}</b><p>${p}</p></div>${b}</div>`,op='<button class="bt" data-a="grav">Opções</button>',nao='<button class="lk" data-a="gravn">Agora não</button>';
+  if(!g.liga){
+    if(t.ok===false)return conf.g_visto==='1'?'':fx(0,'A gravação não passou no teste, então deixei desligada',`${esc(t.erro)}${t.freio?` Motivo: ${esc(t.freio)}.`:''}`,`<button class="bt" data-a="gravr">Ver o relatório</button><button class="bt" data-a="gravt">Testar de novo</button>${nao}`);
+    return conf.g_visto==='1'?'':fx(0,'O app pode gravar suas jogadas','Ele guarda sozinho as suas sequências no LoL e, em qualquer jogo, um atalho salva o que acabou de acontecer. Antes de valer nas partidas, ele passa por um teste de 3 minutos no Modo Treino.',`<button class="bt p" data-a="grav">Ligar a gravação</button>${nao}`)}
+  if(gr.testando)return fx(gr.grava,'Testando os quadros por segundo','Continue no jogo.',op);
+  if(gr.grava){
+    if(gr.falta>=0&&!t.ok)return fx(1,`Teste da gravação: ${gr.falta?`faltam ${gTempo(gr.falta)}`:'terminando'}`,'Jogue normalmente, com lutas e habilidades. Se pesar, ela baixa a qualidade ou desliga sozinha.',op);
+    return fx(1,`Gravando ${esc(gr.jogo)}`,`${g.tecla?`${g.tecla} guarda`:'O botão guarda'} os últimos ${gTempo(g.seg)}.${gr.freio&&!gr.nivel?` Baixei a qualidade porque ${esc(gr.freio)}.`:''}`,`<button class="bt p" data-a="gravc">Guardar agora</button>${op}`)}
+  if(gr.erro)return fx(0,'A gravação parou',esc(gr.erro),`<button class="bt" data-a="gravr">Ver o relatório</button>${op}`);
+  if(!t.ok)return gr.aviso==='treino'?fx(0,'Esta partida não está sendo gravada','Falta o teste de 3 minutos, que só roda no Modo Treino do LoL.',op):fx(0,'Falta o teste de 3 minutos','Abra o Modo Treino do LoL e jogue como numa partida, com lutas. O app mede sozinho e avisa o resultado. Até lá, ele não grava partidas normais.',op);
+  return fx(0,'Pronto para gravar','Começa sozinho quando a partida começar, depois do carregamento.',op);
 }
 const gravP=()=>{const e=$('#grv');if(e)e.innerHTML=gravF()};
 function fpsT(){
@@ -508,6 +517,7 @@ async function gravJ(){
   abre(`${cab('Gravar meus jogos')}
   ${op('Gravar enquanto eu jogo','Os últimos momentos ficam só na memória do PC. Um arquivo só é criado quando sai um clipe.',ck('grava',g.liga,'Gravar enquanto eu jogo'))}
   <div ${g.liga?'':'hidden'}>
+  ${op('Teste de 3 minutos',g.ts.ok?`Passou ${dataC(g.ts.quando).toLowerCase()}${g.ts.leve?', em 720p a 30 quadros. Na qualidade maior ela pesou.':'.'}`:'Falta fazer, no Modo Treino do LoL. Até lá, partidas normais não são gravadas.',g.ts.ok?'<button class="bt" data-a="gravt">Testar de novo</button>':'')}
   ${op('Atalho para guardar','Funciona dentro do jogo. Um toque curto avisa que salvou.',sel('g_tecla',[...new Set([...TECLAS,g.tecla])].map(k=>[k,k||'Nenhum']),g.tecla,'Atalho'))}
   ${op('Quanto tempo guardar','',sel('g_seg',GSEG.map(x=>[x,gTempo(x)]),g.seg,'Tempo do clipe'))}
   ${op('Qualidade',`Enquanto grava, usa perto de ${n1(Math.round(({leve:1,boa:2,alta:3.75}[g.q]+.75)*(Math.max(g.seg,90)+15)/10)*10)} MB de memória.`,sel('g_q',[['leve','720p, mais leve'],['boa','1080p'],['alta','1440p, mais pesado']],g.q,'Qualidade'))}
@@ -519,8 +529,8 @@ async function gravJ(){
   <div class="linha" style="gap:12px 22px;padding:14px 0;border-top:1px solid var(--line)">${lk('ace','Ace do meu time')}${lk('roubo','Barão ou dragão roubado')}${lk('objetivo','Todo barão e dragão que eu pegar')}${lk('primeiro','First blood')}</div>
   <h2>Outros jogos</h2>
   ${op('Separar os “talvez”','Quando o jogo fica barulhento e você grita junto, o app guarda o momento na aba Talvez para você decidir. Precisa do microfone.',ck('g_talvez',conf.g_talvez!=='0','Separar os talvez'))}
-  <h2>Isso pesa no meu jogo?</h2><p class="mute">Entre numa partida de treino, clique em Testar e volte para o jogo. Em pouco mais de um minuto o app compara gravando e sem gravar. O Windows pede sua permissão para contar os quadros.</p>
-  <div class="linha" style="margin-top:12px"><button class="bt" data-a="gravf" ${gfT?'disabled':''}>Testar</button></div><div id="fpsr" style="margin-top:12px">${fpsT()}</div>
+  <h2>Isso pesa no meu jogo?</h2><p class="mute">A gravação começa em 720p e só sobe para a qualidade escolhida se o PC estiver folgado. Se pesar por 3 segundos, ela baixa; se continuar, desliga até a próxima partida.</p><p class="mute" style="margin-top:8px">Para ver os números, entre numa partida de treino, clique em Contar quadros e volte para o jogo. Em pouco mais de um minuto o app compara gravando e sem gravar. O Windows pede sua permissão.</p>
+  <div class="linha" style="margin-top:12px"><button class="bt" data-a="gravf" ${gfT||!g.ts.ok?'disabled':''}>Contar quadros</button><button class="bt" data-a="gravr">Ver o relatório</button></div><div id="fpsr" style="margin-top:12px">${fpsT()}</div>
   <p class="mute" style="margin-top:22px;font-size:14px">Se a Repetição Instantânea do NVIDIA App estiver ligada, desligue lá: os dois gravando ao mesmo tempo pesam mais.${gr.grava?` Agora: ${gr.tam?.[1]}p com ${esc(gr.quem)}.`:''}</p></div>`);
 }
 /* ---------- clipes ---------- */
@@ -784,7 +794,8 @@ const A={
   sugsim:()=>call('sug_resp',{k:sg.k,sim:true}),sugnao:()=>call('sug_resp',{k:sg.k,sim:false}),
   ler:b=>call('ler',{id:+b.dataset.id}),
   tocar:b=>call('assistir',{id:+b.dataset.id,path:b.dataset.v||null}),lpasta:b=>poeLocal(+b.dataset.id,true),larq:b=>poeLocal(+b.dataset.id,false),ltira:b=>poeLocal(+b.dataset.id,false,true),
-  grav:()=>gravJ(),async gravn(){conf.g_visto='1';await call('set_setting',{k:'g_visto',v:'1'});gravP()},gravc:()=>call('grava_clipa'),
+  grav:()=>gravJ(),async gravn(){conf.g_visto='1';await call('set_setting',{k:'g_visto',v:'1'});gravP()},gravc:()=>call('grava_clipa'),gravr:()=>call('grava_relatorio'),
+  async gravt(){try{await call('grava_testa')}finally{conf.grava='1';delete conf.g_teste;delete conf.g_visto;gr={};gravP();if($('#dlg').open)await gravJ()}},
   async gravf(b){b.disabled=true;gfT='Abrindo o contador do Windows…';$('#fpsr').innerHTML=fpsT();try{await call('grava_fps')}catch(e){b.disabled=false;gfT=null;$('#fpsr').innerHTML='';throw e}},
   async cfica(b){const c=cl.clipes[b.dataset.n];await call('clip_fica',{path:c.path});await render();aviso('Agora ele está com os outros clipes.')},
   verclipes(b){$('#dlg').close();cj=b.dataset.v;cf='';cq='';cs=null;cn=60;return vai('clipes')},cj(b){cj=b.dataset.v;cs=null;cq='';cn=60;return vai('clipes')},cf(b){cf=b.dataset.v;cn=60;return render()},cmais(){cn+=60;desClips()},pastas,abrevideo:()=>call('assistir',{}),
@@ -965,7 +976,8 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   L('corte',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload.pct+'%';$('span',p).textContent=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${e.payload.pct}%`}});
   L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
   const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};L('ir',()=>tenta(alvo));
-  L('gravando',e=>{gr={...gr,erro:null,...e.payload};gravP()});
+  L('g_teste',e=>{conf.g_teste=JSON.stringify(e.payload);if(!e.payload.ok){conf.grava='0';delete conf.g_visto}gravP()});
+  L('gravando',e=>{gr={...e.payload};gravP()});
   L('clipou',e=>tenta(async()=>{const c=e.payload;if(c.erro)throw c.erro;if(pag==='clipes'&&!escm)await render();
     if(c.tipo!=='talvez')aviso(`Clipe salvo: ${c.nome||c.jogo}.`,'Assistir',()=>tenta(()=>call('assistir',{path:c.path,nomes:[c.nome||c.jogo],lista:[c.path],titulo:c.jogo})))}));
   L('fps',e=>{const v=e.payload;if(v.fase!=null)gfT=`Contando ${v.fase%2?'com':'sem'} a gravação, parte ${v.fase+1} de 4. Fique no jogo.`;else{gfT=null;if(!v.erro)conf.g_fps=JSON.stringify(v)}

@@ -1,10 +1,17 @@
 //! `prova jogo [segundos]` abre um jogo de mentira: a cada segundo a tela pisca branca junto com um apito.
-//! `prova grava EXE SEG SAIDA [cpu]` grava esse jogo e salva o fim.
+//! `prova grava EXE SEG SAIDA MODO` grava esse jogo e salva o fim.
+//! MODO: `direto` (na qualidade escolhida, sem freio) ou `freio` (como no app).
 #![allow(dead_code)]
 #[path = "../../src-tauri/src/mp4.rs"]
 mod mp4;
 #[path = "../../src-tauri/src/grava.rs"]
 mod grava;
+#[cfg(windows)]
+#[path = "../../src-tauri/src/nvenc.rs"]
+mod nvenc;
+#[cfg(windows)]
+#[path = "../../src-tauri/src/nvenc_sys.rs"]
+mod nvenc_sys;
 
 #[cfg(not(windows))]
 fn main() {}
@@ -26,26 +33,29 @@ fn main() {
             }
             std::fs::write(&a[2], b).unwrap();
         }
-        Some("grava") => gravar(&a[2], a[3].parse().unwrap(), &a[4], a.get(5).is_some_and(|x| x == "cpu")),
+        Some("grava") => gravar(&a[2], a[3].parse().unwrap(), &a[4], a.get(5).is_some_and(|x| x == "direto")),
         x => unsafe { jogo(x.and_then(|_| a.get(2)).and_then(|x| x.parse().ok()).unwrap_or(60)).unwrap() },
     }
 }
 
 #[cfg(windows)]
-fn gravar(exe: &str, seg: u64, out: &str, cpu: bool) {
+fn gravar(exe: &str, seg: u64, out: &str, direto: bool) {
     use std::sync::atomic::Ordering::SeqCst;
     let e = exe.to_lowercase();
     let alvo = (0..50).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); grava::janela(&[e.clone()]) }).expect("sem janela");
     println!("alvo {alvo:?}");
-    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 20, sem_placa: cpu };
+    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, voz: true, guarda: 20, so_leve: false, direto };
     let t = std::time::Instant::now();
     let mut g = grava::Gravador::liga(alvo, cfg);
     for _ in 0..seg {
         std::thread::sleep(std::time::Duration::from_secs(1));
-        println!("{:>2}s quadros {} novos {} perdidos {} {} KB sons {:?} erro {:?}", t.elapsed().as_secs(), g.st.quadros.load(SeqCst), g.st.novos.load(SeqCst), g.st.perdidos.load(SeqCst), g.st.bytes.load(SeqCst) / 1024, g.st.desligados.load(SeqCst), g.erro());
+        println!("{:>2}s quadros {} novos {} perdidos {} {} KB sons {:?} erro {:?}", t.elapsed().as_secs(), g.st.quadros.load(SeqCst), g.st.novos.load(SeqCst), g.st.perdidos.load(SeqCst), g.st.bytes.load(SeqCst) / 1024, g.st.desligados.load(SeqCst), g.st.erro.lock().unwrap());
+        for l in std::mem::take(&mut *g.st.linhas.lock().unwrap()) {
+            println!("    | {l}");
+        }
     }
     println!("com: {} placa {} tamanho {:?}", g.st.quem.lock().unwrap(), g.st.placa.load(SeqCst), g.st.tam.lock().unwrap());
-    println!("passos {:#?}", g.st.passos.lock().unwrap());
+    println!("nivel {} freio {:?}", g.st.nivel.load(SeqCst), g.st.freio.lock().unwrap());
     for t in g.st.sons.lock().unwrap().iter() {
         let t = t.lock().unwrap();
         println!("  {} picos {:?}", t.nome, t.picos.iter().rev().take(8).map(|x| (x.1 * 1000.0) as i32).collect::<Vec<_>>());

@@ -1,20 +1,28 @@
 //! Quem decide quando gravar, e quando o que foi gravado vira clipe.
-use crate::grava::{self, Alvo, Cfg, Estado, Gravador, SEG};
+use crate::grava::{self, Alvo, Cfg, PESOU, SEG};
+use crate::gravador::Gravador;
 use crate::lol::{self, Lance, Lol, Regras, Talvez};
 use crate::{corte, db, fps, local, sys, App, R};
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 pub const TECLA: &str = "Alt+F8";
 
 struct Vivo {
-    g: Gravador,
+    g: Arc<Gravador>,
     jogo: String,
     lol: bool,
+    direto: bool,
+}
+impl Drop for Vivo {
+    fn drop(&mut self) {
+        // o que esta na fila ainda pode ser salvo: o processo so fecha depois
+        self.g.para();
+    }
 }
 
 static VIVO: Mutex<Option<Vivo>> = Mutex::new(None);
@@ -25,11 +33,23 @@ static TESTE: AtomicU8 = AtomicU8::new(0);
 static MUDOU: AtomicBool = AtomicBool::new(true);
 static TESTANDO: AtomicBool = AtomicBool::new(false);
 static ERRO: Mutex<Option<String>> = Mutex::new(None);
-static FILA: Mutex<Vec<(Arc<Estado>, Lance, String, &'static str)>> = Mutex::new(vec![]);
+static FILA: Mutex<Vec<(Arc<Gravador>, Lance, String, &'static str)>> = Mutex::new(vec![]);
+
+/// Em que pe esta o teste e por que nao esta gravando agora.
+static AVISO: Mutex<Option<&'static str>> = Mutex::new(None);
+/// Segundos que faltam no teste.
+static FALTA: AtomicI64 = AtomicI64::new(-1);
 
 pub fn jogo(id: Option<i64>) {
     JOGO.store(id.unwrap_or(0), SeqCst);
 }
+/// A pessoa ligou a gravacao: esquece o que deu errado antes.
+pub fn de_novo() {
+    LIGOU.store(true, SeqCst);
+    mudou();
+}
+static LIGOU: AtomicBool = AtomicBool::new(false);
+
 pub fn mudou() {
     MUDOU.store(true, SeqCst);
 }
@@ -41,20 +61,39 @@ struct Opc {
     regras: Regras,
     talvez: bool,
     som: bool,
+    /// Passou no teste de 3 minutos.
+    testado: bool,
+}
+
+/// Quanto dura o teste, em segundos.
+fn dura_teste() -> i64 {
+    static T: OnceLock<i64> = OnceLock::new();
+    *T.get_or_init(|| std::env::var("TG_GRAVA_TESTE").ok().and_then(|x| x.parse().ok()).unwrap_or(180))
+}
+
+/// O gravador novo chega desligado, uma vez so: ele precisa passar no teste primeiro.
+pub fn prepara(c: &rusqlite::Connection) {
+    if db::setting(c, "g_v").as_deref() != Some("2") {
+        let _ = db::set_setting(c, "g_v", "2");
+        let _ = db::set_setting(c, "grava", "0");
+        let _ = c.execute("DELETE FROM settings WHERE k IN ('g_visto','g_teste')", []);
+    }
 }
 
 fn opcoes(a: &App) -> Opc {
     let c = a.db.lock().unwrap();
     let s = |k: &str| db::setting(&c, k);
     let seg = s("g_seg").and_then(|x| x.parse().ok()).unwrap_or(30i64).clamp(10, 180);
+    let t: Value = s("g_teste").and_then(|x| serde_json::from_str(&x).ok()).unwrap_or_default();
     let (altura, mbps) = match s("g_q").as_deref() { Some("leve") => (720, 8), Some("alta") => (1440, 30), _ => (1080, 16) };
     Opc {
         liga: s("grava").as_deref() == Some("1"),
         seg,
-        cfg: Cfg { altura, mbps, fps: 60, mic: s("g_mic").as_deref() != Some("0"), voz: s("g_voz").as_deref() != Some("0"), guarda: seg.max(90) + 15, sem_placa: false },
+        cfg: Cfg { altura, mbps, fps: 60, mic: s("g_mic").as_deref() != Some("0"), voz: s("g_voz").as_deref() != Some("0"), guarda: seg.max(90) + 15, so_leve: t["leve"] == true, direto: false },
         regras: Regras::le(s("g_lol")),
         talvez: s("g_talvez").as_deref() != Some("0"),
         som: s("g_som").as_deref() != Some("0"),
+        testado: t["ok"] == true,
     }
 }
 
@@ -82,14 +121,22 @@ fn procura(a: &App) -> Option<(Alvo, String, bool)> {
 
 pub fn roda(app: AppHandle, a: App) {
     sys::init();
+    let rel = a.dir.join("gravacao.txt");
     let mut o = opcoes(&a);
     let (mut t_acha, mut t_opc, mut t_seg) = (None::<Instant>, Instant::now(), Instant::now());
     let passou = |t: &Option<Instant>, s: u64| t.is_none_or(|x| x.elapsed() >= Duration::from_secs(s));
     let (mut lo, mut quieto, mut sem_api, mut tv) = (Lol::default(), None::<Instant>, 0, Talvez::default());
-    let (mut antes, mut falhou): (Option<Alvo>, Option<(Alvo, Instant, u32)>) = (None, None);
+    // a janela vista e desde quando; a que deu errado e quantas vezes
+    let (mut vista, mut falhou): (Option<(Alvo, Instant)>, Option<(Alvo, Instant, u32)>) = (None, None);
+    // o teste: segundos ja gravados com o jogo na frente
+    let mut prova: Option<f64> = None;
+    let mut volta = Instant::now();
     let mut dito = Value::Null;
+    let espera = if std::env::var("TG_AUTOTESTE").is_ok() || cfg!(not(windows)) { 2 } else { 15 };
     loop {
         std::thread::sleep(Duration::from_millis(500));
+        let passo = volta.elapsed().as_secs_f64();
+        volta = Instant::now();
         if MUDOU.swap(false, SeqCst) || t_opc.elapsed() > Duration::from_secs(10) {
             t_opc = Instant::now();
             let n = opcoes(&a);
@@ -97,65 +144,101 @@ pub fn roda(app: AppHandle, a: App) {
                 *VIVO.lock().unwrap() = None; // recomeca com as escolhas novas
                 t_acha = None;
             }
+            if LIGOU.swap(false, SeqCst) {
+                (falhou, t_acha) = (None, None);
+                *ERRO.lock().unwrap() = None;
+            }
             o = n;
         }
         let teste = TESTE.load(SeqCst);
         let quer = teste == 2 || o.liga && teste == 0;
+        if !quer {
+            *AVISO.lock().unwrap() = None;
+        }
 
         // terminou, caiu ou nao e mais para gravar
-        let mut v = VIVO.lock().unwrap();
-        if let Some(x) = v.as_ref() {
-            let caiu = x.g.st.acabou.load(SeqCst);
-            if caiu {
-                if let Some(e) = x.g.erro() {
-                    let n = falhou.filter(|f| f.0 == x.g.alvo).map(|f| f.2).unwrap_or(0) + 1;
-                    falhou = Some((x.g.alvo, Instant::now(), n));
-                    *ERRO.lock().unwrap() = Some(e);
+        let g = VIVO.lock().unwrap().as_ref().map(|v| (v.g.clone(), v.jogo.clone(), v.direto));
+        if let Some((g, nome, direto)) = &g {
+            let caiu = g.acabou();
+            if let Some(e) = g.erro().filter(|_| caiu) {
+                // se o freio desligou, nesta partida nao tenta de novo
+                let n = if e == PESOU { 3 } else { falhou.filter(|f| f.0 == g.alvo).map(|f| f.2).unwrap_or(0) + 1 };
+                falhou = Some((g.alvo, Instant::now(), n));
+                if !o.testado && !*direto && n >= 3 {
+                    resultado(&app, &a, false, false, &e, g.estado()["freio"].as_str().unwrap_or(""));
                 }
+                *ERRO.lock().unwrap() = Some(e);
             }
-            if caiu || !quer {
-                let x = v.take().unwrap();
-                drop(v);
+            if caiu || !quer || *direto != (teste == 2) {
                 if let Some(l) = lo.fecha() {
-                    FILA.lock().unwrap().push((x.g.st.clone(), l, x.jogo.clone(), "auto"));
+                    FILA.lock().unwrap().push((g.clone(), l, nome.clone(), "auto"));
                 }
-                drop(x); // espera os fios fecharem
-                v = VIVO.lock().unwrap();
-                antes = None;
+                *VIVO.lock().unwrap() = None;
+                prova = None;
             }
         }
-        let tem = v.is_some();
-        drop(v);
+        let tem = VIVO.lock().unwrap().is_some();
 
         if quer && passou(&t_acha, if tem { 5 } else if teste == 2 { 0 } else { 3 }) {
             t_acha = Some(Instant::now());
-            let x = procura(&a);
             let atual = VIVO.lock().unwrap().as_ref().map(|v| v.g.alvo);
-            match x {
+            match procura(&a) {
                 Some((al, nome, e_lol)) if atual != Some(al) => {
+                    local::EM_JOGO.store(true, SeqCst);
+                    if vista.is_none_or(|v| v.0 != al) {
+                        vista = Some((al, Instant::now()));
+                    }
+                    let desde = vista.unwrap().1.elapsed().as_secs();
                     // tentou e nao deu: espera antes de insistir, e desiste depois de 3
                     let descansa = falhou.is_some_and(|f| f.0 == al && (f.2 >= 3 || f.1.elapsed() < Duration::from_secs(20)));
-                    // a mesma janela duas vezes seguidas: nao e so a tela de abertura
-                    if (antes == Some(al) || teste == 2) && !descansa {
-                        let velho = VIVO.lock().unwrap().take();
-                        drop(velho);
+                    let pode = teste == 2 || !descansa && pronto(&o, e_lol, desde, espera);
+                    if pode {
+                        *VIVO.lock().unwrap() = None;
                         if falhou.is_none_or(|f| f.0 != al) {
                             *ERRO.lock().unwrap() = None;
                         }
                         lo = Lol::default();
                         tv = Talvez::default();
-                        (sem_api, quieto) = (0, None);
-                        *VIVO.lock().unwrap() = Some(Vivo { g: Gravador::liga(al, o.cfg.clone()), jogo: nome, lol: e_lol });
+                        (sem_api, quieto, prova) = (0, None, None);
+                        let cfg = Cfg { direto: teste == 2, ..o.cfg.clone() };
+                        match Gravador::liga(al, &cfg, &rel) {
+                            Ok(g) => *VIVO.lock().unwrap() = Some(Vivo { g, jogo: nome, lol: e_lol, direto: teste == 2 }),
+                            Err(e) => {
+                                falhou = Some((al, Instant::now(), 3));
+                                *ERRO.lock().unwrap() = Some(e);
+                            }
+                        }
                     }
-                    antes = Some(al);
                 }
                 Some(_) => {}
-                None => antes = None,
+                None => {
+                    vista = None;
+                    *AVISO.lock().unwrap() = None;
+                }
             }
         }
 
-        let vivo = VIVO.lock().unwrap().as_ref().map(|v| (v.g.st.clone(), v.jogo.clone(), v.lol));
-        if let Some((st, nome, e_lol)) = &vivo {
+        let vivo = VIVO.lock().unwrap().as_ref().map(|v| (v.g.clone(), v.jogo.clone(), v.lol));
+        if let Some((g, nome, e_lol)) = &vivo {
+            // o teste: gravar um tempo sem o freio precisar desligar
+            if teste == 0 && !o.testado && g.quadros() > 0 {
+                let e = g.estado();
+                let p = prova.get_or_insert(0.0);
+                if e["frente"] == true {
+                    *p += passo;
+                }
+                let t = dura_teste() - *p as i64;
+                FALTA.store((t.max(0) + 9) / 10 * 10, SeqCst);
+                if t <= 0 {
+                    let leve = e["nivel"] == 0 && e["freio"].as_str().is_some_and(|x| !x.is_empty());
+                    resultado(&app, &a, true, leve, "", e["freio"].as_str().unwrap_or(""));
+                    prova = None;
+                    // continua gravando: so a proxima partida usa a escolha nova
+                    let n = opcoes(&a);
+                    o.testado = true;
+                    o.cfg = n.cfg;
+                }
+            }
             if teste == 0 && t_seg.elapsed() >= Duration::from_secs(1) {
                 t_seg = Instant::now();
                 if *e_lol && quieto.is_none_or(|q| q.elapsed() > Duration::from_secs(10)) {
@@ -164,7 +247,7 @@ pub fn roda(app: AppHandle, a: App) {
                             (sem_api, quieto) = (0, None);
                             if let Some(l) = l {
                                 tv.descansa(grava::agora());
-                                FILA.lock().unwrap().push((st.clone(), l, nome.clone(), "auto"));
+                                FILA.lock().unwrap().push((g.clone(), l, nome.clone(), "auto"));
                             }
                         }
                         Err(assistindo) => {
@@ -175,7 +258,7 @@ pub fn roda(app: AppHandle, a: App) {
                             // a partida acabou no meio da jogada
                             if sem_api == 3 {
                                 if let Some(l) = lo.fecha() {
-                                    FILA.lock().unwrap().push((st.clone(), l, nome.clone(), "auto"));
+                                    FILA.lock().unwrap().push((g.clone(), l, nome.clone(), "auto"));
                                 }
                                 lo = Lol::default();
                             }
@@ -183,19 +266,21 @@ pub fn roda(app: AppHandle, a: App) {
                     }
                 }
                 if o.talvez && !lo.tem_aberto() {
-                    let p = |n: &str| -> Vec<(i64, f32)> { st.sons.lock().unwrap().iter().map(|t| t.lock().unwrap()).find(|t| t.nome == n).map(|t| t.picos.iter().copied().collect()).unwrap_or_default() };
-                    if let Some(l) = tv.passo(grava::agora(), &p("Jogo"), &p("Microfone")) {
-                        FILA.lock().unwrap().push((st.clone(), l, nome.clone(), "talvez"));
+                    if let Some(l) = tv.passo(grava::agora(), &g.picos("Jogo"), &g.picos("Microfone")) {
+                        FILA.lock().unwrap().push((g.clone(), l, nome.clone(), "talvez"));
                     }
                 }
             }
         }
+        if prova.is_none() {
+            FALTA.store(-1, SeqCst);
+        }
 
         // so salva quando o fim do clipe ja aconteceu
         let agora = grava::agora();
-        let prontos: Vec<_> = { let mut f = FILA.lock().unwrap(); let (p, r) = std::mem::take(&mut *f).into_iter().partition(|x| x.1.ate <= agora || x.0.acabou.load(SeqCst) || x.0.para.load(SeqCst)); *f = r; p };
-        for (st, l, nome, tipo) in prontos {
-            guarda(&app, &a, st, l, nome, tipo, o.som);
+        let prontos: Vec<_> = { let mut f = FILA.lock().unwrap(); let (p, r) = std::mem::take(&mut *f).into_iter().partition(|x| x.1.ate <= agora || x.0.acabou()); *f = r; p };
+        for (g, l, nome, tipo) in prontos {
+            guarda(&app, &a, g, l, nome, tipo, o.som);
         }
 
         let e = estado();
@@ -204,6 +289,48 @@ pub fn roda(app: AppHandle, a: App) {
             let _ = app.emit("gravando", e);
         }
     }
+}
+
+/// Ja da para comecar a gravar esta janela? `desde`: ha quantos segundos ela esta aberta.
+fn pronto(o: &Opc, e_lol: bool, desde: u64, espera: u64) -> bool {
+    let diz = |t: Option<&'static str>| *AVISO.lock().unwrap() = t;
+    if !e_lol {
+        // nos outros jogos nao da para saber: espera a abertura passar
+        diz(None);
+        return desde >= espera;
+    }
+    // no LoL, o proprio jogo diz quando a partida esta rolando: o carregamento ja acabou
+    let g = lol::pede("gamestats");
+    let rolando = g.as_ref().is_some_and(|g| g["gameTime"].as_f64().is_some_and(|t| t > 3.0));
+    if !o.testado {
+        let treino = g.as_ref().is_some_and(|g| g["gameMode"] == "PRACTICETOOL");
+        diz(if rolando && !treino { Some("treino") } else { None });
+        return rolando && treino;
+    }
+    diz(None);
+    // se o jogo nunca responder, grava mesmo assim depois de um bom tempo: o atalho continua servindo
+    rolando || g.is_none() && desde > 240
+}
+
+/// Guarda o resultado do teste de 3 minutos e avisa.
+fn resultado(app: &AppHandle, a: &App, ok: bool, leve: bool, erro: &str, freio: &str) {
+    let v = json!({"ok": ok, "leve": leve, "erro": erro, "freio": freio, "quando": db::now()});
+    {
+        let c = a.db.lock().unwrap();
+        let _ = db::set_setting(&c, "g_teste", &v.to_string());
+        if !ok {
+            let _ = db::set_setting(&c, "grava", "0");
+            let _ = c.execute("DELETE FROM settings WHERE k='g_visto'", []);
+        }
+    }
+    mudou();
+    let (t, b) = match (ok, leve) {
+        (true, false) => ("A gravação passou no teste", "Agora ela liga sozinha nas suas partidas."),
+        (true, true) => ("A gravação passou no teste, em 720p", "Na qualidade maior ela pesou, então vai gravar em 720p a 30 quadros."),
+        _ => ("A gravação não passou no teste", "Deixei ela desligada. Abra o Tsuzuku em Clipes para ver o motivo."),
+    };
+    sys::toast(t, b);
+    let _ = app.emit("g_teste", v);
 }
 
 /// Pergunta ao LoL o que aconteceu. `Err(true)` = replay ou assistindo.
@@ -223,24 +350,23 @@ fn jogada(lo: &mut Lol, r: &Regras) -> Result<Option<Lance>, bool> {
 
 pub fn estado() -> Value {
     let v = VIVO.lock().unwrap();
-    let mut e = json!({"grava": false, "erro": *ERRO.lock().unwrap(), "testando": TESTANDO.load(SeqCst)});
-    if let Some(x) = v.as_ref().filter(|x| x.g.st.quadros.load(SeqCst) > 0) {
-        e["grava"] = json!(true);
-        e["jogo"] = json!(x.jogo);
-        e["quem"] = json!(*x.g.st.quem.lock().unwrap());
-        e["placa"] = json!(x.g.st.placa.load(SeqCst));
-        e["tam"] = json!(*x.g.st.tam.lock().unwrap());
+    let mut e = json!({"grava": false, "erro": *ERRO.lock().unwrap(), "testando": TESTANDO.load(SeqCst), "aviso": *AVISO.lock().unwrap(), "falta": FALTA.load(SeqCst)});
+    if let Some(x) = v.as_ref() {
+        let g = x.g.estado();
+        if g["quadros"].as_u64().unwrap_or(0) > 0 {
+            e["grava"] = json!(true);
+            e["jogo"] = json!(x.jogo);
+            for k in ["quem", "placa", "tam", "nivel", "freio"] {
+                e[k] = g[k].clone();
+            }
+        }
     }
     e
 }
 
 /// Tudo o que ajuda a entender um problema.
 pub fn detalhes() -> Value {
-    let v = VIVO.lock().unwrap();
-    let Some(x) = v.as_ref() else { return Value::Null };
-    let s = &x.g.st;
-    json!({"quadros": s.quadros.load(SeqCst), "novos": s.novos.load(SeqCst), "perdidos": s.perdidos.load(SeqCst), "mb": s.bytes.load(SeqCst) / 1_000_000, "passos": *s.passos.lock().unwrap(), "som": s.desligados.load(SeqCst),
-        "faixas": s.sons.lock().unwrap().iter().map(|t| { let t = t.lock().unwrap(); json!([t.nome, t.picos.len()]) }).collect::<Vec<_>>()})
+    VIVO.lock().unwrap().as_ref().map(|x| x.g.estado()).unwrap_or(Value::Null)
 }
 
 /// O atalho: guarda os ultimos segundos.
@@ -252,22 +378,21 @@ pub fn agora(app: &AppHandle, a: &App) -> R<()> {
     if t - ULT.swap(t, SeqCst) < SEG * 3 / 2 {
         return Ok(());
     }
-    let v = VIVO.lock().unwrap().as_ref().filter(|x| x.g.tem().is_some()).map(|x| (x.g.st.clone(), x.jogo.clone()));
+    let v = VIVO.lock().unwrap().as_ref().filter(|x| x.g.desde().is_some()).map(|x| (x.g.clone(), x.jogo.clone()));
     let Some((st, nome)) = v else {
         if o.som {
             std::thread::spawn(|| grava::toca(false));
         }
-        return Err(ERRO.lock().unwrap().clone().unwrap_or("Nenhum jogo sendo gravado agora.".into()));
+        return Err(ERRO.lock().unwrap().clone().unwrap_or(if o.liga && !o.testado { "Falta o teste de 3 minutos para a gravação funcionar.".into() } else { "Nenhum jogo sendo gravado agora.".into() }));
     };
     guarda(app, a, st, Lance { de: t - o.seg * SEG, ate: t, nome: String::new() }, nome, "manual", o.som);
     Ok(())
 }
 
-fn guarda(app: &AppHandle, a: &App, st: Arc<Estado>, l: Lance, jogo: String, tipo: &'static str, som: bool) {
+fn guarda(app: &AppHandle, a: &App, st: Arc<Gravador>, l: Lance, jogo: String, tipo: &'static str, som: bool) {
     let (app, a) = (app.clone(), a.clone());
     std::thread::spawn(move || {
         sys::init();
-        grava::calmo();
         // um de cada vez, para nao pesar no jogo
         static VEZ: Mutex<()> = Mutex::new(());
         let _v = VEZ.lock().unwrap_or_else(|e| e.into_inner());
@@ -289,8 +414,8 @@ fn guarda(app: &AppHandle, a: &App, st: Arc<Estado>, l: Lance, jogo: String, tip
     });
 }
 
-fn salva(app: &AppHandle, a: &App, st: &Estado, l: &Lance, jogo: &str, tipo: &str) -> R<Option<Value>> {
-    let ini = st.video.lock().unwrap().front().map(|x| x.t).unwrap_or(i64::MAX);
+fn salva(app: &AppHandle, a: &App, st: &Gravador, l: &Lance, jogo: &str, tipo: &str) -> R<Option<Value>> {
+    let ini = st.desde().unwrap_or(i64::MAX);
     if l.ate - SEG * 2 < ini {
         // aconteceu antes de comecar a gravar
         return if tipo == "manual" { Err("A gravação acabou de começar. Tente de novo em alguns segundos.".into()) } else { Ok(None) };
@@ -299,7 +424,7 @@ fn salva(app: &AppHandle, a: &App, st: &Estado, l: &Lance, jogo: &str, tipo: &st
     let nj = corte::limpo(jogo);
     let d = corte::pasta(app, a).join(&nj);
     let p = (1..).map(|n| d.join(format!("{nj} {quando}{}.mp4", if n > 1 { format!(" ({n})") } else { String::new() }))).find(|p| !p.exists()).unwrap();
-    let s = grava::salva(st, l.de, l.ate, &p)?;
+    let s = st.salva(l.de, l.ate, &p)?;
     let tam = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
     let ps = p.display().to_string();
     let nome = Some(&l.nome).filter(|x| !x.is_empty() && tipo == "auto");
@@ -309,6 +434,9 @@ fn salva(app: &AppHandle, a: &App, st: &Estado, l: &Lance, jogo: &str, tipo: &st
 
 /// Alterna a gravacao e conta os quadros do jogo. Leva pouco mais de um minuto.
 pub fn testa_fps(app: AppHandle, a: App) -> R<()> {
+    if !opcoes(&a).testado {
+        return Err("Primeiro faça o teste de 3 minutos da gravação.".into());
+    }
     if TESTANDO.swap(true, SeqCst) {
         return Err("O teste já está rodando.".into());
     }
@@ -362,7 +490,7 @@ fn mede(app: &AppHandle, a: &App, alvo: Alvo) -> R<Value> {
         let _ = app.emit("fps", json!({"fase": n, "seg": fase}));
         let ini = grava::agora();
         std::thread::sleep(Duration::from_secs(fase));
-        if g && !VIVO.lock().unwrap().as_ref().is_some_and(|v| v.g.st.quadros.load(SeqCst) > 0) {
+        if g && !VIVO.lock().unwrap().as_ref().is_some_and(|v| v.g.quadros() > 0) {
             return Err(ERRO.lock().unwrap().clone().unwrap_or("A gravação não começou durante o teste.".into()));
         }
         fases.push((g, ini + pula * SEG, grava::agora()));

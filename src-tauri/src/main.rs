@@ -10,11 +10,16 @@ mod ext;
 mod extras;
 mod fps;
 mod grava;
+mod gravador;
 mod imagens;
 mod local;
 mod lol;
 mod mal;
 mod mp4;
+#[cfg(windows)]
+mod nvenc;
+#[cfg(windows)]
+mod nvenc_sys;
 mod player;
 mod phone;
 mod reader;
@@ -835,7 +840,9 @@ async fn discord_liga(s: State<'_, App>, id: Option<String>) -> R<()> {
 #[tauri::command]
 async fn miniatura(s: State<'_, App>, path: String) -> R<Value> {
     let a = s.inner().clone();
-    bg(move || Ok(local::miniatura(&a.dir, &path, player::mpv(&a)))).await
+    // com a partida rolando, so mostra as que ja estao prontas
+    let mpv = if local::EM_JOGO.load(Ordering::SeqCst) { None } else { player::mpv(&a) };
+    bg(move || Ok(local::miniatura(&a.dir, &path, mpv))).await
 }
 
 #[tauri::command]
@@ -1586,10 +1593,10 @@ fn grava_muda(app: AppHandle, s: State<App>, k: String, v: String) -> R<()> {
     let r = if k == "g_tecla" { troca_tecla(&app, &s, &k, &v) } else { db::set_setting(&s.db.lock().unwrap(), &k, &v).map_err(e) };
     if k == "grava" && r.is_ok() && teclas(&app, &s).is_err() {
         // a gravacao liga do mesmo jeito; so o atalho e que precisa mudar
-        clipador::mudou();
+        clipador::de_novo();
         return Err("Liguei a gravação, mas outro programa já usa esse atalho. Escolha outro.".into());
     }
-    clipador::mudou();
+    if k == "grava" && v == "1" { clipador::de_novo() } else { clipador::mudou() }
     r
 }
 
@@ -1601,6 +1608,23 @@ fn grava_clipa(app: AppHandle, s: State<App>) -> R<()> {
 #[tauri::command]
 fn grava_fps(app: AppHandle, s: State<App>) -> R<()> {
     clipador::testa_fps(app.clone(), s.inner().clone())
+}
+
+/// Liga a gravacao e pede o teste de novo.
+#[tauri::command]
+fn grava_testa(app: AppHandle, s: State<App>) -> R<()> {
+    s.db.lock().unwrap().execute("DELETE FROM settings WHERE k='g_teste'", []).map_err(e)?;
+    grava_muda(app, s, "grava".into(), "1".into())
+}
+
+/// Mostra no Explorador o arquivo com o que aconteceu nas gravacoes.
+#[tauri::command]
+fn grava_relatorio(s: State<App>) -> R<()> {
+    let p = s.dir.join("gravacao.txt");
+    if !p.exists() {
+        return Err("O relatório aparece depois da primeira gravação.".into());
+    }
+    if sys::reveal(&p.to_string_lossy()) { Ok(()) } else { Err("Não consegui abrir a pasta.".into()) }
 }
 
 /// Um "talvez" que valeu a pena vira clipe normal.
@@ -1871,6 +1895,9 @@ fn adianta_minis(app: AppHandle, a: App) {
     let (mut ultima, mut ruins) = (None::<Instant>, Default::default());
     loop {
         std::thread::sleep(Duration::from_secs(1));
+        if local::EM_JOGO.load(Ordering::SeqCst) {
+            continue;
+        }
         if local::ADIANTA.load(Ordering::SeqCst) || (ultima.is_none_or(|t| t.elapsed().as_secs() >= 120) && !local::JOGANDO.load(Ordering::SeqCst)) {
             let v = videos_dir(&app);
             let f = local::fontes(&a.db.lock().unwrap(), v.clone());
@@ -1937,6 +1964,13 @@ fn watch(app: AppHandle, a: App) {
             let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
             local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
             clipador::jogo(g);
+            // o cliente do LoL aberto nao e partida
+            let lol = g.is_some_and(|id| c.query_row("SELECT title FROM items WHERE id=?1", [id], |r| r.get::<_, String>(0)).is_ok_and(|t| local::chave(&t) == "leagueoflegends"));
+            let em = p.iter().any(|x| x == "league of legends.exe") || g.is_some() && !lol;
+            let acabou = local::EM_JOGO.swap(em, Ordering::SeqCst) && !em;
+            if acabou && g == game {
+                let _ = app.emit("changed", ()); // as miniaturas que esperaram
+            }
             if g != game {
                 if let Some(id) = game {
                     JUNTO.lock().unwrap().insert(id, Instant::now());
@@ -2076,6 +2110,9 @@ fn watch(app: AppHandle, a: App) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|x| x == "--grava") {
+        return gravador::filho();
+    }
     if args.first().is_some_and(|x| x == "--mede-fps") {
         return fps::ajudante(&args[1..]);
     }
@@ -2096,7 +2133,7 @@ fn main() {
             ext_ver, ext_liga, ext_aponta, desfaz, historico, nota_pend, nota_pede, nota_nao, nota_da, notas, listas, lista_salva, lista_poe, pl_abertura, pl_abertura_marca, pl_abertura_tira, cap_adianta,
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
             escolhe_musica, quadro, duracao, momentos, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
-            grava_estado, grava_muda, grava_clipa, grava_fps, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
+            grava_estado, grava_muda, grava_clipa, grava_fps, grava_testa, grava_relatorio, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
             procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
         ])
         // paginas do capitulo aberto: http://paginas.localhost/CAPITULO/PAGINA
@@ -2141,6 +2178,7 @@ fn main() {
                 now: Default::default(),
                 syncing: Default::default(),
             };
+            clipador::prepara(&a.db.lock().unwrap());
             app.manage(a.clone());
             app.manage(update::Updater::default());
             app.manage(phone::Phone::default());
