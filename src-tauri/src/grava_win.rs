@@ -769,7 +769,7 @@ unsafe fn captura(dev: &IDirect3DDevice, hwnd: HWND, fps: u32) -> Result<Tela> {
     let it: GraphicsCaptureItem = i.CreateForWindow(hwnd)?;
     let tam = it.Size()?;
     // uma imagem so na fila: o Windows copia a proxima quando esta e devolvida, entao nunca copia mais do que se grava
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, 1, tam)?;
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, std::env::var("TG_BUF").map_or(1, |x| x.parse().unwrap()), tam)?;
     let ses = pool.CreateCaptureSession(&it)?;
     // sem a borda amarela em volta do jogo (Windows 11)
     if let Ok(o) = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless) {
@@ -1013,7 +1013,11 @@ unsafe fn nivel(st: &Estado, alvo: Alvo, cfg: &Cfg, d: &D3d, wd: &IDirect3DDevic
                 }
             }
             if novo.is_none() {
-                novo = tela.pool.TryGetNextFrame().ok();
+                while let Ok(f) = tela.pool.TryGetNextFrame() {
+                    if let Some(v) = novo.replace(f) {
+                        let _ = v.Close();
+                    }
+                }
             }
             if let Some(f) = novo.take() {
                 m.novos += 1;
