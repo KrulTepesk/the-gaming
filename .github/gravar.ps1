@@ -17,8 +17,6 @@ function Roda($nome, $seg, $modo) {
   Get-Content "$log/nvfalso.log" -ErrorAction SilentlyContinue; Remove-Item "$log/nvfalso.log" -ErrorAction SilentlyContinue
 }
 Roda 'processador' 10 'direto'
-$env:TG_BUF = '2'
-Roda 'dois' 10 'direto'
 $env:TG_NVENC = (Resolve-Path nvfalso.dll).Path
 Roda 'nvidia' 30 'freio'
 Set-Content "$log/nv-lento" 'x'; Roda 'lento' 12 'freio'; Remove-Item "$log/nv-lento"

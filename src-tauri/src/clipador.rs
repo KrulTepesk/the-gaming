@@ -119,6 +119,12 @@ fn procura(a: &App) -> Option<(Alvo, String, bool)> {
     Some((x, t, false))
 }
 
+/// Encerra a gravacao. Esperar o processo fechar nao pode segurar a tela do app.
+fn solta() {
+    let v = VIVO.lock().unwrap().take();
+    drop(v);
+}
+
 pub fn roda(app: AppHandle, a: App) {
     sys::init();
     let rel = a.dir.join("gravacao.txt");
@@ -141,7 +147,7 @@ pub fn roda(app: AppHandle, a: App) {
             t_opc = Instant::now();
             let n = opcoes(&a);
             if n.cfg != o.cfg {
-                *VIVO.lock().unwrap() = None; // recomeca com as escolhas novas
+                solta(); // recomeca com as escolhas novas
                 t_acha = None;
             }
             if LIGOU.swap(false, SeqCst) {
@@ -173,7 +179,7 @@ pub fn roda(app: AppHandle, a: App) {
                 if let Some(l) = lo.fecha() {
                     FILA.lock().unwrap().push((g.clone(), l, nome.clone(), "auto"));
                 }
-                *VIVO.lock().unwrap() = None;
+                solta();
                 prova = None;
             }
         }
@@ -193,7 +199,7 @@ pub fn roda(app: AppHandle, a: App) {
                     let descansa = falhou.is_some_and(|f| f.0 == al && (f.2 >= 3 || f.1.elapsed() < Duration::from_secs(20)));
                     let pode = teste == 2 || !descansa && pronto(&o, e_lol, desde, espera);
                     if pode {
-                        *VIVO.lock().unwrap() = None;
+                        solta();
                         if falhou.is_none_or(|f| f.0 != al) {
                             *ERRO.lock().unwrap() = None;
                         }

@@ -1,5 +1,20 @@
 [
   {
+    "versao": "0.12.1",
+    "data": "2026-12-25",
+    "titulo": "Gravação refeita para não pesar no jogo",
+    "itens": [
+      {"tipo": "correcao", "texto": "A gravação dos jogos foi refeita. Agora o jogo sempre passa na frente: antes, o gravador pedia prioridade alta para a placa e o processador."},
+      {"tipo": "melhoria", "texto": "O gravador roda separado do app. Se ele travar ou pesar, o Tsuzuku fecha só ele."},
+      {"tipo": "melhoria", "texto": "Só a placa de vídeo dedicada grava. Se ela não aceitar, o app avisa e não grava, em vez de usar o processador."},
+      {"tipo": "novo", "texto": "Freio automático: a gravação começa em 720p, só sobe se o PC estiver folgado e baixa ou desliga sozinha se pesar por alguns segundos."},
+      {"tipo": "novo", "texto": "Teste de 3 minutos no Modo Treino do LoL: a gravação vem desligada nesta versão e só vale nas partidas normais depois de passar nele. Ligue na aba Clipes."},
+      {"tipo": "melhoria", "texto": "No LoL, a gravação começa só depois do carregamento, com a partida já rolando."},
+      {"tipo": "melhoria", "texto": "Miniaturas e a análise dos clipes esperam a partida acabar."},
+      {"tipo": "novo", "texto": "Relatório da gravação, segundo a segundo, para descobrir o que aconteceu se algo der errado."}
+    ]
+  },
+  {
     "versao": "0.12.0",
     "data": "2026-12-24",
     "titulo": "O app grava suas jogadas",

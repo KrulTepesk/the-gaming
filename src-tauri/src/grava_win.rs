@@ -768,8 +768,8 @@ unsafe fn captura(dev: &IDirect3DDevice, hwnd: HWND, fps: u32) -> Result<Tela> {
     let i = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     let it: GraphicsCaptureItem = i.CreateForWindow(hwnd)?;
     let tam = it.Size()?;
-    // uma imagem so na fila: o Windows copia a proxima quando esta e devolvida, entao nunca copia mais do que se grava
-    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, std::env::var("TG_BUF").map_or(1, |x| x.parse().unwrap()), tam)?;
+    // duas na fila: com uma so, num monitor de 60 Hz metade dos quadros se perdia
+    let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(dev, BGRA, 2, tam)?;
     let ses = pool.CreateCaptureSession(&it)?;
     // sem a borda amarela em volta do jogo (Windows 11)
     if let Ok(o) = GraphicsCaptureAccess::RequestAccessAsync(GraphicsCaptureAccessKind::Borderless) {
@@ -968,7 +968,8 @@ unsafe fn nivel(st: &Estado, alvo: Alvo, cfg: &Cfg, d: &D3d, wd: &IDirect3DDevic
         // um segundo fechado: mede e decide
         if agora() - t_seg >= SEG {
             let (dt, c) = ((agora() - t_seg) as f32, cpu());
-            m.cpu = (c - t_cpu) as f32 / dt * 100.0;
+            // juntar o som de um clipe usa o processador por um instante: nao e a captura pesando
+            m.cpu = if st.salvando.load(SeqCst) { 0.0 } else { (c - t_cpu) as f32 / dt * 100.0 };
             (t_seg, t_cpu) = (agora(), c);
             (m.placa, m.placa_max) = meio(&mut vp);
             (m.atraso, m.atraso_max) = meio(&mut va);

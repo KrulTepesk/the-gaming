@@ -238,6 +238,8 @@ pub struct Estado {
     pub desligados: AtomicU32,
     /// O jogo estava na frente no ultimo segundo.
     pub frente: AtomicBool,
+    /// Um clipe esta sendo escrito agora.
+    pub salvando: AtomicBool,
     /// Quando a captura deu o ultimo sinal de vida.
     pub pulso: AtomicI64,
     /// 0 = leve; 1 = a qualidade escolhida.
@@ -316,6 +318,13 @@ impl Drop for Gravador {
 
 /// Grava em `path` o trecho pedido (comeca no quadro-chave mais perto, antes do pedido).
 pub fn salva(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, String> {
+    st.salvando.store(true, SeqCst);
+    let r = escreve(st, de, ate, path);
+    st.salvando.store(false, SeqCst);
+    r
+}
+
+fn escreve(st: &Estado, de: i64, ate: i64, path: &Path) -> Result<Salvo, String> {
     #[cfg(not(windows))]
     if let Ok(f) = std::env::var("TG_GRAVA") {
         let _ = path.parent().map(std::fs::create_dir_all);
