@@ -526,6 +526,7 @@ function sonsD(){
 }
 async function somPara(){if(sM||sMt){sM=null;sMt=0;sonsD();await call('grava_mede',{liga:false})}}
 async function gravJ(){
+  const y=$('#dlg').open&&$('#mede')?$('#dlg').scrollTop:0;
   gr=await call('grava_estado');const mics=await call('grava_mics').catch(()=>[]),mi=conf.g_micid||'';const g=gCf(),L=g.lol,op=(t,p,c)=>`<div class="op"><div><b>${t}</b>${p?`<p>${p}</p>`:''}</div>${c}</div>`;
   const ck=(k,on,l)=>`<input type="checkbox" data-g="${k}" aria-label="${l}" ${on?'checked':''}>`,sel=(k,o,v,l)=>`<select data-g="${k}" style="width:auto" aria-label="${l}">${o.map(([a,b])=>`<option value="${a}" ${String(a)===String(v)?'selected':''}>${b}</option>`).join('')}</select>`,lk=(k,t)=>`<label class="linha"><input type="checkbox" data-gl="${k}" ${L[k]?'checked':''}> ${t}</label>`;
   abre(`${cab('Gravar meus jogos')}
@@ -550,6 +551,7 @@ async function gravJ(){
   <h2>Isso pesa no meu jogo?</h2><p class="mute">A gravação começa em 720p e só sobe para a qualidade escolhida se o PC estiver folgado. Se pesar por 3 segundos, ela baixa; se continuar, desliga até a próxima partida.</p><p class="mute" style="margin-top:8px">Para ver os números, entre numa partida de treino, clique em Contar quadros e volte para o jogo. Em pouco mais de um minuto o app compara gravando e sem gravar. O Windows pede sua permissão.</p>
   <div class="linha" style="margin-top:12px"><button class="bt" data-a="gravf" ${gfT||!g.ts.ok?'disabled':''}>Contar quadros</button><button class="bt" data-a="gravr">Ver o relatório</button></div><div id="fpsr" style="margin-top:12px">${fpsT()}</div>
   <p class="mute" style="margin-top:22px;font-size:14px">Se a Repetição Instantânea do NVIDIA App estiver ligada, desligue lá: os dois gravando ao mesmo tempo pesam mais.${gr.grava?` Agora: ${gr.tam?.[1]}p com ${esc(gr.quem)}.`:''}</p></div>`);
+  $('#dlg').scrollTop=y;
 }
 /* ---------- clipes ---------- */
 let cl={clipes:[],fontes:[]},cj='',cf='',cq='',cn=60,cs=null,escm=false;const esco=new Set();const minis=new Map();

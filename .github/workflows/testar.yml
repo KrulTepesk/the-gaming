@@ -57,6 +57,9 @@ jobs:
         run: ./.github/novidades.ps1
       - name: O player mostra o vídeo com os controles por cima, e os clipes aparecem?
         run: ./.github/video.ps1
+      - name: Placa de som de mentira
+        uses: LABSN/sound-ci-helpers@v1
+        continue-on-error: true
       - name: Grava o jogo e faz os clipes sozinho e pelo atalho?
         run: |
           cargo build --release --manifest-path prova/Cargo.toml

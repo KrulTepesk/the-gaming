@@ -17,6 +17,13 @@ jobs:
           key: prova-${{ hashFiles('prova/Cargo.toml') }}
       - run: cargo build --release
         working-directory: prova
+      - name: Sem nenhuma placa de som tambem grava
+        run: |
+          $env:TG_AUTOTESTE = '1'; Copy-Item prova/target/release/prova.exe 'League of Legends.exe'
+          $j = Start-Process './League of Legends.exe' -ArgumentList 'jogo', '40' -PassThru
+          ./prova/target/release/prova.exe grava 'League of Legends.exe' 11 mudo.mp4 direto | Select-Object -Last 24
+          $j | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not (Test-Path mudo.mp4)) { throw 'Sem som, nao gravou' }
       - name: Placa de som de mentira
         uses: LABSN/sound-ci-helpers@v1
         continue-on-error: true

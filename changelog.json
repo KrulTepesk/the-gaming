@@ -1,5 +1,20 @@
 [
   {
+    "versao": "0.12.2",
+    "data": "2026-12-25",
+    "titulo": "Discord, TeamSpeak e microfone nos clipes",
+    "itens": [
+      {"tipo": "correcao", "texto": "O som do Discord, do TeamSpeak e do resto do PC agora entra nos clipes. O app grava tudo o que sai no seu fone, sem depender de o Windows separar cada programa."},
+      {"tipo": "novo", "texto": "Escolha de microfone nas opções da gravação. No automático, o app usa o mesmo que o Discord ou o TeamSpeak estiver usando."},
+      {"tipo": "novo", "texto": "Conferir antes de jogar: uma barra para cada som mostra, ao vivo, o que está chegando do jogo, dos microfones, do Discord e do TeamSpeak."},
+      {"tipo": "novo", "texto": "Você decide o que entra no clipe: tudo o que sai no fone, ou só o jogo e a conversa."},
+      {"tipo": "melhoria", "texto": "Se um som não chegar durante a partida, o app avisa na aba Clipes e escreve no relatório, em vez de deixar a faixa de fora sem dizer nada."},
+      {"tipo": "melhoria", "texto": "Clipes com o som baixo demais ficam mais altos sozinhos, sem estourar."},
+      {"tipo": "melhoria", "texto": "O player mostra o nome de cada faixa de som dos clipes gravados pelo Tsuzuku."},
+      {"tipo": "correcao", "texto": "Cortar e Diminuir somavam o som do jogo duas vezes nos clipes com várias faixas."}
+    ]
+  },
+  {
     "versao": "0.12.1",
     "data": "2026-12-25",
     "titulo": "Gravação refeita para não pesar no jogo",

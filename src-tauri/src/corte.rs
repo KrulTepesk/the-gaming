@@ -591,6 +591,26 @@ pub fn pasta(app: &AppHandle, a: &App) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// O clipe do Tsuzuku ja traz a soma na primeira faixa: cortar nao pode somar de novo. Usa o arquivo do teste `ffmpeg_le`.
+    #[test]
+    #[ignore]
+    fn nao_dobra_o_som() {
+        let (d, m) = (std::env::temp_dir().join("tsu-mp4"), Path::new("/usr/bin/mpv"));
+        let volume = |p: &Path, hz: u32| -> f64 {
+            let o = std::process::Command::new("ffmpeg").args(["-hide_banner", "-nostats", "-i"]).arg(p).args(["-map", "0:a:0", "-af", &format!("bandpass=f={hz}:w=20,volumedetect"), "-f", "null", "-"]).output().unwrap();
+            let t = String::from_utf8_lossy(&o.stderr).to_string();
+            t.split("mean_volume: ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap()
+        };
+        let o = d.join("o.mp4");
+        let p = [Parte { path: o.display().to_string(), de: 0.0, ate: 0.0 }];
+        for fx in [None, Some(Fx { pe: "corta".into(), ..Default::default() })] {
+            let r = grava(m, &d.join("tmp"), &p, &Modo { limite: 20, fx: fx.as_ref(), ..Default::default() }, &AtomicBool::new(false), &|_, _| {}).unwrap().0;
+            assert_eq!(sonda(m, &r.display().to_string()).unwrap().sons, 1);
+            // 440 Hz e o "Tudo", 880 Hz e a segunda faixa
+            println!("440: {} -> {}, 880: {}", volume(&o, 440), volume(&r, 440), volume(&r, 880));
+            assert!((volume(&o, 440) - volume(&r, 440)).abs() < 1.0 && volume(&r, 880) < volume(&r, 440) - 25.0);
+        }
+    }
     #[test]
     fn contas() {
         // 1 minuto em 20 MB: 720p, com espaco para o som

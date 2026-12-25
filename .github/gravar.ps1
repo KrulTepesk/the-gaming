@@ -22,11 +22,11 @@ foreach ($x in @('Discord', 'pai', '700'), @('TeamSpeak', 'tom', '1100'), @('mus
 $ruim = 0
 function Som($nome, $quer) { Roda $nome 14 'direto'; python prova/ouve.py "clipe-$nome.mp4" @quer; if ($LASTEXITCODE) { $script:ruim++ } }
 Som 'tudo' @('Tudo=700,1100,1900,1318', 'Jogo=1318', 'Discord=700', 'TeamSpeak=1100')
-$env:TG_SEM_SEPARAR = '1'
+$env:TG_SEM_SEPARAR = '1'; $env:TG_MIC = 'desligado'
 Som 'sem-separar' @('Tudo=700,1100,1900,1318', 'Jogo=1318', '-Discord', '-TeamSpeak')
-Remove-Item Env:TG_SEM_SEPARAR; $env:TG_PC = '0'
+Remove-Item Env:TG_SEM_SEPARAR, Env:TG_MIC; $env:TG_PC = '0'; $env:TG_SEM_MIC = '1'
 Som 'so-jogo' @('Tudo=700,1100,1318', 'Discord=700', 'TeamSpeak=1100')
-Remove-Item Env:TG_PC
+Remove-Item Env:TG_PC, Env:TG_SEM_MIC
 Get-Process Discord, TeamSpeak, musica -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item Env:TG_NVENC
 Roda 'processador' 10 'direto'

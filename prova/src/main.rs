@@ -51,7 +51,7 @@ fn gravar(exe: &str, seg: u64, out: &str, direto: bool) {
     let e = exe.to_lowercase();
     let alvo = (0..50).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(200)); grava::janela(&[e.clone()]) }).expect("sem janela");
     println!("alvo {alvo:?}");
-    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: true, mic_id: std::env::var("TG_MIC").unwrap_or_default(), voz: true, pc: std::env::var("TG_PC").is_err(), so_som: false, guarda: 20, so_leve: false, direto };
+    let cfg = grava::Cfg { altura: 1080, fps: 60, mbps: 16, mic: std::env::var("TG_SEM_MIC").is_err(), mic_id: std::env::var("TG_MIC").unwrap_or_default(), voz: true, pc: std::env::var("TG_PC").is_err(), so_som: false, guarda: 20, so_leve: false, direto };
     let t = std::time::Instant::now();
     let mut g = grava::Gravador::liga(alvo, cfg);
     for _ in 0..seg {
