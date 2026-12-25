@@ -1,42 +1,46 @@
 {
-  "versao": "0.12.0",
-  "titulo": "O app grava suas jogadas",
+  "versao": "0.12.1",
+  "titulo": "Gravação refeita para não pesar no jogo",
   "itens": [
     {
-      "tipo": "novo",
-      "texto": "O Tsuzuku pode gravar seus jogos: ele guarda os últimos momentos na memória e um atalho (Alt+F8) salva o que acabou de acontecer, em qualquer jogo da sua estante. Ligue na aba Clipes."
-    },
-    {
-      "tipo": "novo",
-      "texto": "No League of Legends, os clipes saem sozinhos: double kill para cima, ace, barão e dragão roubados. Lances seguidos viram um clipe só, e você escolhe o que conta."
-    },
-    {
-      "tipo": "novo",
-      "texto": "O som do jogo, o seu microfone, o Discord e o TeamSpeak ficam em faixas separadas dentro do clipe."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Aba Talvez: nos outros jogos, o app separa os momentos em que o jogo ficou barulhento e você gritou junto, para você decidir se ficam."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Teste de quadros por segundo: compara o seu jogo gravando e sem gravar, no seu PC."
+      "tipo": "correcao",
+      "texto": "A gravação dos jogos foi refeita. Agora o jogo sempre passa na frente: antes, o gravador pedia prioridade alta para a placa e o processador."
     },
     {
       "tipo": "melhoria",
-      "texto": "O app ficou mais rápido: abre, troca de aba e atualiza a tela em menos tempo, principalmente com a estante grande."
+      "texto": "O gravador roda separado do app. Se ele travar ou pesar, o Tsuzuku fecha só ele."
     },
     {
       "tipo": "melhoria",
-      "texto": "As capas não piscam mais quando a tela atualiza."
+      "texto": "Só a placa de vídeo dedicada grava. Se ela não aceitar, o app avisa e não grava, em vez de usar o processador."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Freio automático: a gravação começa em 720p, só sobe se o PC estiver folgado e baixa ou desliga sozinha se pesar por alguns segundos."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Teste de 3 minutos no Modo Treino do LoL: a gravação vem desligada nesta versão e só vale nas partidas normais depois de passar nele. Ligue na aba Clipes."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "No LoL, a gravação começa só depois do carregamento, com a partida já rolando."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "Miniaturas e a análise dos clipes esperam a partida acabar."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Relatório da gravação, segundo a segundo, para descobrir o que aconteceu se algo der errado."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.0/Tsuzuku.exe",
-    "sha256": "0225651731c65d87f37777c54713f3699afb98f3c66bfd957ba8c1fc7c439204"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.1/Tsuzuku.exe",
+    "sha256": "a18e408f68419eadc54399c4c44628694a40d6a555b0bd306dfc15c1c0243ade"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.0/Tsuzuku-Instalador.exe",
-    "sha256": "24c6071b637ce69e98760fb6fdf5979406c617e813345eb7e1079e37d8d911e0"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.1/Tsuzuku-Instalador.exe",
+    "sha256": "e02d3440f5f570d47ea350e0741b00066a046a1ee13b87b489f100304b08c3dc"
   }
 }
