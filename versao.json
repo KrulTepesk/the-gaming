@@ -1,34 +1,26 @@
 {
-  "versao": "0.12.3",
-  "titulo": "Barra de busca em cada aba",
+  "versao": "0.12.4",
+  "titulo": "Escolha o áudio do corte",
   "itens": [
     {
       "tipo": "novo",
-      "texto": "Barra de busca no topo de Animes, Séries, Filmes, Mangás e Jogos. Cada aba só mostra o tipo dela."
+      "texto": "No Cortar, escolha quais faixas de áudio vão no vídeo: jogo, seu microfone, Discord, TeamSpeak e PC. O som muda na hora no player, para você ouvir antes de cortar."
     },
     {
       "tipo": "novo",
-      "texto": "A busca mostra junto o que já está na sua estante e o que dá para adicionar, com o botão Adicionar ali mesmo. Em Jogos, entram também os instalados no PC."
+      "texto": "A música, o navegador e os outros programas agora ganham uma faixa só deles nos clipes, chamada PC. Vale para os clipes gravados a partir desta versão."
     },
     {
       "tipo": "melhoria",
-      "texto": "A busca acha sem acento, pelo nome em inglês ou japonês e, na sua estante, com letra trocada."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Ctrl+F vai para a barra e Esc limpa."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "A busca de jogos deixa de fora conteúdo extra, trilha sonora e programas da Steam."
+      "texto": "O app lembra as faixas que você tirou. Também vale para clipes do NVIDIA App e do Discord que tenham mais de uma faixa."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.3/Tsuzuku.exe",
-    "sha256": "649e45099ae5810928e77681eded843c74a2e9e54fa5aaf3d8dd543b478b70ea"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.4/Tsuzuku.exe",
+    "sha256": "b9405ec15d0ea5aebbfa170d98fe4f95a889fdde3052eee6f7a8bc379a58ce7c"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.3/Tsuzuku-Instalador.exe",
-    "sha256": "c74f09cd9a214b0ed7a769b611349a1a8835064b6aab287be4bc735486353f70"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.4/Tsuzuku-Instalador.exe",
+    "sha256": "577d8283cc362bfef3c060c5f49224c8d276fc8050c774688b6aa600787cb63b"
   }
 }
