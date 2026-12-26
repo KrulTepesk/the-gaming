@@ -164,6 +164,8 @@ pub enum Grupo {
     Jogo,
     Voz,
     Mic,
+    /// Um programa qualquer que nao e o jogo nem a conversa: musica, navegador...
+    Outro,
 }
 
 /// Abaixo disso e silencio.
@@ -282,7 +284,7 @@ pub fn faixas(l: &[(&'static str, Grupo, Vec<i16>)], pc: bool) -> Vec<(&'static 
     let do_grupo = |g: &[Grupo]| l.iter().filter(|x| g.contains(&x.1)).map(|x| &x.2[..]).collect::<Vec<_>>();
     let (saida, mic) = (do_grupo(&[Grupo::Pc]), do_grupo(&[Grupo::Mic]));
     let inteiro = pc && !saida.is_empty();
-    let base = if inteiro { saida } else { do_grupo(&[Grupo::Jogo, Grupo::Voz]) };
+    let base = if inteiro { saida } else { do_grupo(&[Grupo::Jogo, Grupo::Voz, Grupo::Outro]) };
     // o jogo, a conversa e o resto sobem juntos, para continuar na proporcao que a pessoa ouviu
     let (gb, gm) = (ganho(&base, -75.0, 36.0), ganho(&mic, -50.0, 18.0));
     let com = |v: &[&'_ [i16]], g: f32| v.iter().map(|x| (x.to_vec(), g)).collect::<Vec<_>>();
@@ -292,8 +294,13 @@ pub fn faixas(l: &[(&'static str, Grupo, Vec<i16>)], pc: bool) -> Vec<(&'static 
         return r;
     }
     r.push(("Tudo", soma([com(&base, gb), com(&mic, gm)].concat())));
-    for (n, g, v) in l.iter().filter(|x| x.1 != Grupo::Pc) {
+    for (n, g, v) in l.iter().filter(|x| ![Grupo::Pc, Grupo::Outro].contains(&x.1)) {
         r.push((*n, mistura(&[(&v[..], if *g == Grupo::Mic { gm } else { gb })])));
+    }
+    // todos os outros programas numa faixa so
+    let outros = do_grupo(&[Grupo::Outro]);
+    if !outros.is_empty() {
+        r.push(("PC", soma(com(&outros, gb))));
     }
     if inteiro && !mic.is_empty() {
         r.push(("Tudo sem o microfone", soma(com(&base, gb))));
@@ -588,6 +595,9 @@ mod tests {
         perto(n(&[j.clone(), d.clone()], true), &[("Tudo", 7000), ("Jogo", 4000), ("Discord", 3000)]);
         perto(n(&[j.clone()], false), &[("Jogo", 4000)]);
         perto(n(&[p], true), &[("Tudo", 7000)]);
+        let (p, o) = (("Som do PC", Grupo::Pc, v(9000)), ("PC", Grupo::Outro, v(1000)));
+        perto(n(&[p, j.clone(), d, o.clone(), o.clone()], true), &[("Tudo", 9000), ("Jogo", 4000), ("Discord", 3000), ("PC", 2000)]);
+        perto(n(&[j, o], true), &[("Tudo", 5000), ("Jogo", 4000), ("PC", 1000)]);
         assert!(faixas(&[], true).is_empty());
     }
     #[test]

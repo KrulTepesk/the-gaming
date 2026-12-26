@@ -109,6 +109,8 @@ struct Modo<'a> {
     /// em MB, 0 = sem limite
     limite: u64,
     mudo: bool,
+    /// Quais faixas de som vao no corte (contadas de 1). Sem escolha, todas.
+    faixas: Option<&'a [usize]>,
     fx: Option<&'a Fx>,
     mont: Option<&'a Mont>,
     /// altura maxima e taxa fixa em kbps, para diminuir clipes antigos
@@ -148,7 +150,12 @@ fn letreiro(fx: &Fx, w: u32, h: u32, total: f64, lento: Option<(f64, f64, f64)>)
 }
 
 /// O caminho da imagem e do som, do arquivo ate o video pronto.
-fn receita(fx: &Fx, w: u32, h: u32, q: f64, lento: Option<(f64, f64, f64)>, dur: f64, sons: usize, texto: bool) -> String {
+/// Soma varias faixas do arquivo, cada uma no volume em que foi gravada.
+pub fn junta(sons: &[usize]) -> String {
+    format!("{}amix=inputs={}:normalize=0", sons.iter().map(|n| format!("[aid{n}]")).collect::<String>(), sons.len())
+}
+
+fn receita(fx: &Fx, w: u32, h: u32, q: f64, lento: Option<(f64, f64, f64)>, dur: f64, sons: &[usize], texto: bool) -> String {
     let mut g = vec![];
     let partes: Vec<(f64, f64, f64)> = match lento {
         Some((a, b, v)) => [(0.0, a, 1.0), (a, b, v), (b, dur + 1.0, 1.0)].into_iter().filter(|p| p.1 - p.0 > 0.04).collect(),
@@ -177,10 +184,10 @@ fn receita(fx: &Fx, w: u32, h: u32, q: f64, lento: Option<(f64, f64, f64)>, dur:
         }
         _ => g.push(format!("{v0}scale={w}:{h},{fim}")),
     }
-    if sons > 0 {
-        let mut a0 = "[aid1]".to_string();
-        if sons > 1 {
-            g.push(format!("{}amix=inputs={sons}:normalize=0[m0]", (1..=sons).map(|n| format!("[aid{n}]")).collect::<String>()));
+    if !sons.is_empty() {
+        let mut a0 = format!("[aid{}]", sons[0]);
+        if sons.len() > 1 {
+            g.push(format!("{}[m0]", junta(sons)));
             a0 = "[m0]".into();
         }
         if n > 0 {
@@ -321,6 +328,7 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, 
     let mut l = vec![];
     let mut formas: Vec<(u32, f64)> = vec![]; // largura por altura (x1000) e duracao
     let (mut w, mut h, mut fps, mut sons) = (0, 0, 0.0f64, 0);
+    let mut quais: Vec<usize> = vec![];
     for p in partes {
         let v = Path::new(&p.path);
         if !v.is_file() || !local::is_video(v) {
@@ -340,6 +348,10 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, 
         // nos clipes do Tsuzuku a primeira faixa ja e a soma das outras: juntar de novo dobraria o jogo
         let soma = i.sons > 1 && crate::mp4::nomes(v).first().is_some_and(|n| n == "Tudo");
         sons = sons.max(if soma { 1 } else { i.sons });
+        quais = match m.faixas.filter(|_| partes.len() == 1) {
+            Some(q) => (1..=i.sons).filter(|n| q.contains(n)).collect(),
+            None => (1..=if soma { 1 } else { i.sons }).collect(),
+        };
         l.push((p.path.clone(), de, ate - de));
     }
     if l.len() > 1 && h > 0 {
@@ -380,7 +392,7 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, 
         }
         None => None,
     };
-    let som = (sons > 0 || musica.is_some()) && !m.mudo;
+    let som = (sons > 0 || musica.is_some()) && !m.mudo && (l.len() > 1 || !quais.is_empty());
     let mut nv = m.placa && placa();
     std::fs::create_dir_all(tmp).map_err(|e| e.to_string())?;
     let t = tmp.join("fazendo.mp4");
@@ -406,14 +418,15 @@ fn grava(mpv: &Path, tmp: &Path, partes: &[Parte], m: &Modo, para: &AtomicBool, 
                 // a letra vai junto: assim o video sai igual a previa em qualquer PC
                 std::fs::write(tmp.join("texto.ass"), t).and_then(|_| std::fs::write(tmp.join("Anton.ttf"), include_bytes!("../fontes/Anton.ttf"))).map_err(|e| e.to_string())?;
             }
-            c.arg(format!("--lavfi-complex={}", receita(fx, aw, ah, q, lento, dur, if som { sons } else { 0 }, t.is_some())));
+            c.arg(format!("--lavfi-complex={}", receita(fx, aw, ah, q, lento, dur, if som { &quais } else { &[] }, t.is_some())));
         } else if l.len() == 1 {
             ini = l[0].1;
             c.arg(format!("--vf=lavfi=[scale={aw}:{ah},fps={q:.3},format=yuv420p]")).arg(format!("--start={:.3}", l[0].1)).arg(format!("--length={total:.3}"));
-            if som && sons > 1 {
+            if som && quais.len() > 1 {
                 // o NVIDIA App pode gravar o microfone numa faixa separada: junta tudo
-                let f: String = (1..=sons).map(|n| format!("[aid{n}]")).collect();
-                c.arg(format!("--lavfi-complex={f}amix=inputs={sons}:normalize=0[ao]"));
+                c.arg(format!("--lavfi-complex={}[ao]", junta(&quais)));
+            } else if som {
+                c.arg(format!("--aid={}", quais[0]));
             }
         } else {
             ini = 0.0;
@@ -558,12 +571,12 @@ fn troca(a: &App, v: &Path, novo: &Path) -> R<()> {
 }
 
 /// Grava, guarda na pasta dos cortes e deixa copiado.
-pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, fx: Fx, mont: Option<Mont>, nome: String, jogo: String) -> R<Value> {
+pub fn faz(app: &AppHandle, a: &App, partes: Vec<Parte>, limite: u64, mudo: bool, faixas: Option<Vec<usize>>, fx: Fx, mont: Option<Mont>, nome: String, jogo: String) -> R<Value> {
     let st = app.state::<Arc<Corte>>().inner().clone();
     let _um = st.um.try_lock().map_err(|_| "Já tem um vídeo sendo feito. Espere ele terminar.")?;
     st.para.store(false, Ordering::SeqCst);
     let mpv = player::baixa(app, a)?;
-    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, &Modo { limite, mudo, fx: Some(&fx), mont: mont.as_ref(), taxa: None, placa: usa_placa(a) }, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
+    let (t, tam) = grava(&mpv, &a.dir.join("cortes"), &partes, &Modo { limite, mudo, faixas: faixas.as_deref(), fx: Some(&fx), mont: mont.as_ref(), taxa: None, placa: usa_placa(a) }, &st.para, &|p, de_novo| { let _ = app.emit("corte", json!({"pct": p, "de_novo": de_novo})); })?;
     let d = pasta(app, a).join(limpo(&jogo));
     std::fs::create_dir_all(&d).map_err(|_| "Não consegui criar a pasta dos cortes. O disco está ligado?")?;
     let fica = livre(&d, &limpo(&nome));
@@ -609,6 +622,14 @@ mod tests {
             // 440 Hz e o "Tudo", 880 Hz e a segunda faixa
             println!("440: {} -> {}, 880: {}", volume(&o, 440), volume(&r, 440), volume(&r, 880));
             assert!((volume(&o, 440) - volume(&r, 440)).abs() < 1.0 && volume(&r, 880) < volume(&r, 440) - 25.0);
+            // a pessoa escolhe: so a segunda, as duas, nenhuma, e uma que nao existe
+            let faz = |q: &[usize]| grava(m, &d.join("tmp"), &p, &Modo { limite: 20, faixas: Some(q), fx: fx.as_ref(), ..Default::default() }, &AtomicBool::new(false), &|_, _| {}).unwrap().0;
+            let r = faz(&[2]);
+            assert!(volume(&r, 880) > volume(&r, 440) + 20.0, "so a segunda");
+            let r = faz(&[1, 2, 9]);
+            assert!((volume(&r, 880) - volume(&r, 440)).abs() < 6.0, "as duas: {} {}", volume(&r, 440), volume(&r, 880));
+            assert_eq!(sonda(m, &faz(&[]).display().to_string()).unwrap().sons, 0);
+            assert_eq!(sonda(m, &faz(&[9]).display().to_string()).unwrap().sons, 0);
         }
     }
     #[test]
@@ -642,7 +663,7 @@ mod tests {
         assert_eq!(f.trecho(8.0, 10.0), None);
         let t = letreiro(&f, 1080, 1920, 12.0, None).unwrap();
         assert!(t.ends_with("0:00:00.00,0:00:03.00,T,,0,0,0,,a(b)/c\\Nd\n"), "{t}");
-        let r = receita(&f, 1080, 1920, 60.0, Some((0.0, 1.0, 0.5)), 5.0, 1, true);
+        let r = receita(&f, 1080, 1920, 60.0, Some((0.0, 1.0, 0.5)), 5.0, &[1], true);
         assert!(r.contains("split=2") && r.contains("*1.0000") && r.contains("ass=filename=texto.ass") && r.contains("atempo=0.5["), "{r}");
         f.texto = "  ".into();
         assert!(letreiro(&f, 1, 1, 1.0, None).is_none());

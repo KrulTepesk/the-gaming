@@ -82,6 +82,24 @@ unsafe fn nome(d: &IMMDevice) -> String {
     if x.vt == VT_LPWSTR { x.Anonymous.pwszVal.to_string().unwrap_or_default() } else { "aparelho sem nome".into() }
 }
 
+/// Algum destes e este processo, ou foi aberto por ele? Pegar o som de um programa traz junto o de quem ele abriu.
+fn abriu(l: &[(u32, u32, String)], pai: u32, filhos: &dyn Fn(&(u32, u32, String)) -> bool) -> bool {
+    l.iter().filter(|p| filhos(p)).any(|p| {
+        let mut x = p.0;
+        // o Windows reaproveita numeros: 32 passos bastam e evitam dar voltas
+        for _ in 0..32 {
+            if x == pai {
+                return true;
+            }
+            match l.iter().find(|q| q.0 == x) {
+                Some(q) if q.1 != 0 && q.1 != x => x = q.1,
+                _ => return false,
+            }
+        }
+        false
+    })
+}
+
 unsafe fn aparelhos(e: &IMMDeviceEnumerator, lado: EDataFlow) -> Vec<IMMDevice> {
     let Ok(c) = e.EnumAudioEndpoints(lado, DEVICE_STATE_ACTIVE) else { return vec![] };
     (0..c.GetCount().unwrap_or(0)).filter_map(|i| c.Item(i).ok()).collect()
@@ -103,6 +121,8 @@ fn raiz(nomes: &[&str]) -> Option<u32> {
 enum Fonte {
     Jogo(u32),
     Programa(&'static [&'static str]),
+    /// Qualquer outro programa que faz som, pelo nome.
+    Outro(&'static [&'static str]),
     /// Vazio: automatico.
     Mic(String),
     Saida(String),
@@ -137,10 +157,10 @@ pub fn fios(alvo: Alvo, cfg: &Cfg, st: &Arc<Estado>) -> Vec<std::thread::JoinHan
         v.push(faixa("Discord", Grupo::Voz, Fonte::Programa(DISCORD)));
         v.push(faixa("TeamSpeak", Grupo::Voz, Fonte::Programa(TS)));
     }
-    let (st, pc) = (st.clone(), cfg.pc);
+    let (st, pc, so_som) = (st.clone(), cfg.pc, cfg.so_som);
     v.push(std::thread::spawn(move || {
         liga_com();
-        if let Err(e) = unsafe { vigia(&st, &visto, alvo, pc, guarda) } {
+        if let Err(e) = unsafe { vigia(&st, &visto, alvo, pc, so_som, guarda) } {
             st.linha(format!("som: o vigia parou: {e}"));
         }
     }));
@@ -159,10 +179,12 @@ fn faixa(st: &Arc<Estado>, visto: &Arc<Visto>, nome: &'static str, g: Grupo, gua
 }
 
 /// Olha o medidor de cada programa e abre uma faixa para cada saida que importa.
-unsafe fn vigia(st: &Arc<Estado>, visto: &Arc<Visto>, alvo: Alvo, pc: bool, guarda: i64) -> Result<()> {
+unsafe fn vigia(st: &Arc<Estado>, visto: &Arc<Visto>, alvo: Alvo, pc: bool, so_som: bool, guarda: i64) -> Result<()> {
     let e = enumera()?;
     let mut fios = vec![];
     let mut abertas: Vec<String> = vec![];
+    let mut outros: Vec<String> = vec![];
+    let eu = processos().into_iter().find(|p| p.0 == std::process::id()).map(|p| p.2).unwrap_or_default();
     let mut medem: Vec<(u32, String, bool, IAudioMeterInformation)> = vec![];
     let (mut volta, mut dito, ini) = (0u32, Instant::now(), agora());
     while !st.para.load(SeqCst) {
@@ -207,6 +229,22 @@ unsafe fn vigia(st: &Arc<Estado>, visto: &Arc<Visto>, alvo: Alvo, pc: bool, guar
                         abertas.push(id.clone());
                         fios.push(faixa(st, visto, "Som do PC", Grupo::Pc, guarda, Fonte::Saida(id)));
                     }
+                }
+                // musica, navegador e o que mais tocar: cada programa a parte, para juntar numa faixa so no clipe
+                let jogo = l.iter().find(|p| p.0 == alvo.pid).map(|p| p.2.clone()).unwrap_or_default();
+                let conversa = |x: &str| da_familia(x, DISCORD) || da_familia(x, TS);
+                let novos: Vec<String> = visto.sessoes.lock().unwrap().iter().filter(|s| !so_som && !s.entrada && s.som_em > 0 && !s.exe.is_empty() && s.exe != jogo && s.exe != eu && !conversa(&s.exe)).map(|s| s.exe.clone()).collect();
+                for x in novos {
+                    // se ele abriu o jogo, a conversa ou outro que ja esta sendo ouvido, o som viria dobrado
+                    let dobra = l.iter().filter(|p| p.2 == x).any(|p| abriu(&l, p.0, &|q| q.0 == alvo.pid || conversa(&q.2) || outros.contains(&q.2)))
+                        || l.iter().filter(|p| outros.contains(&p.2)).any(|p| abriu(&l, p.0, &|q| q.2 == x));
+                    if outros.contains(&x) || dobra || outros.len() >= 6 {
+                        continue;
+                    }
+                    outros.push(x.clone());
+                    // no maximo seis por partida, e o processo acaba com ela
+                    let n: &'static str = Box::leak(x.into_boxed_str());
+                    fios.push(faixa(st, visto, "PC", Grupo::Outro, guarda, Fonte::Outro(Box::leak(Box::new([n])))));
                 }
             }
         }
@@ -270,11 +308,15 @@ enum Fim {
 /// Fica pegando o som ate mandarem parar. Se o aparelho ou o programa sumir, tenta de novo.
 fn roda(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: Fonte) {
     liga_com();
-    let nome_t = t.lock().unwrap().nome;
+    let nome_t = if let Fonte::Outro(n) = &f { n[0] } else { t.lock().unwrap().nome };
     // os jeitos que ja entregaram silencio; `desisti`: nenhum funcionou
     let (mut ruins, mut desisti): (Vec<De>, bool) = (vec![], false);
     let mut ultimo = String::new();
     let avisa = |x: Option<String>| {
+        // de um programa qualquer, so o relatorio precisa saber
+        if matches!(f, Fonte::Outro(_)) {
+            return;
+        }
         let mut t = t.lock().unwrap();
         if t.aviso != x {
             t.aviso = x;
@@ -294,7 +336,7 @@ fn roda(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: Fonte) {
                     None
                 }
             },
-            Fonte::Programa(n) => {
+            Fonte::Programa(n) | Fonte::Outro(n) => {
                 let l = visto.tocando(n);
                 let mut c: Vec<De> = raiz(n).map(De::Processo).into_iter().collect();
                 // o processo que toca de verdade, e por ultimo a saida, se so ele toca nela
@@ -336,7 +378,7 @@ fn roda(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: Fonte) {
                         format!("O Windows não abriu este som ({}).", e.message())
                     }));
                     // um programa que nao abre de um jeito pode abrir de outro
-                    if matches!(f, Fonte::Programa(_)) && !desisti && !ruins.contains(&de) {
+                    if matches!(f, Fonte::Programa(_) | Fonte::Outro(_)) && !desisti && !ruins.contains(&de) {
                         ruins.push(de);
                     }
                 }
@@ -416,7 +458,7 @@ unsafe fn ouve(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: &Fonte, de: &De
         if t.aviso.as_ref().is_some_and(|a| a.starts_with("O Windows não abriu") || a.starts_with("O Windows está bloqueando")) {
             t.aviso = None;
         }
-        let x = format!("som: {} vem de {quem}", t.nome);
+        let x = format!("som: {} vem de {quem}{}", t.nome, if let Fonte::Outro(n) = f { format!(" ({})", n[0]) } else { String::new() });
         if *ultimo != x {
             st.linha(x.clone());
             *ultimo = x;
@@ -424,7 +466,7 @@ unsafe fn ouve(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: &Fonte, de: &De
     }
     let proc = if let De::Processo(p) = de { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, *p).ok().map(|h| Owned::new(h)) } else { None };
     // so no teste automatico: finge que o Windows entrega silencio
-    let finge = matches!((f, de), (Fonte::Programa(_), De::Processo(_))) && std::env::var("TG_AUTOTESTE").is_ok() && std::env::var("TG_SEM_SEPARAR").is_ok();
+    let finge = matches!((f, de), (Fonte::Programa(_) | Fonte::Outro(_), De::Processo(_))) && std::env::var("TG_AUTOTESTE").is_ok() && std::env::var("TG_SEM_SEPARAR").is_ok();
     let (mut vivo, mut vazio, mut voltas) = (Instant::now(), 0u32, 0u32);
     let mut teve = false;
     let mut fim = Fim::Fechou;
@@ -457,7 +499,7 @@ unsafe fn ouve(st: &Estado, visto: &Visto, t: &Mutex<Trilha>, f: &Fonte, de: &De
                 break;
             }
             match f {
-                Fonte::Programa(n) => {
+                Fonte::Programa(n) | Fonte::Outro(n) => {
                     if !teve && !desisti {
                         vazio = if visto.toca(n) { vazio + 1 } else { 0 };
                         if vazio >= 3 {

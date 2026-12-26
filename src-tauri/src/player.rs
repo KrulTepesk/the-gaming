@@ -247,7 +247,7 @@ pub fn inicia(app: &AppHandle, a: &App) -> R<()> {
     let mut c = Command::new(exe);
     c.args(["--no-config", "--load-scripts=no", "--ytdl=no", "--idle=yes", "--keep-open=yes", "--osc=no", "--osd-level=0", "--no-input-default-bindings", "--input-vo-keyboard=no", "--input-cursor=no",
         "--cursor-autohide=no", "--hwdec=auto-safe", "--volume-max=150", "--sub-auto=fuzzy", "--audio-file-auto=fuzzy", "--sub-font=Segoe UI Semibold", "--sub-font-size=48", "--sub-border-size=2.5",
-        "--slang=pt-BR,pb,pob,pt,por", "--subs-with-matching-audio=yes", "--save-position-on-quit=no", "--screenshot-format=png", "--screenshot-template=%F %P", "--reset-on-next-file=sub-delay,audio-delay,speed"]);
+        "--slang=pt-BR,pb,pob,pt,por", "--subs-with-matching-audio=yes", "--save-position-on-quit=no", "--screenshot-format=png", "--screenshot-template=%F %P", "--reset-on-next-file=sub-delay,audio-delay,speed,lavfi-complex"]);
     let sep = if cfg!(windows) { ";" } else { ":" };
     c.arg(format!("--sub-file-paths={}", ["legendas", "legenda", "Legendas", "subs", "Subs", "subtitles", "sub"].join(sep)));
     c.arg(format!("--audio-file-paths={}", ["dublagem", "Dublagem", "audio", "Audio"].join(sep)));
@@ -396,6 +396,18 @@ const PROPS: [&str; 22] = ["ab-loop-a", "ab-loop-b", "pause", "volume", "mute", 
 
 pub fn comando(app: &AppHandle, args: Value) -> R<Value> {
     let g = |i: usize| args[i].as_str().unwrap_or("");
+    // quais faixas de som tocam juntas: o app monta a mistura, a pagina so manda os numeros
+    if g(0) == "faixas" {
+        let l: Vec<usize> = args[1].as_array().into_iter().flatten().filter_map(|x| x.as_u64()).map(|x| x as usize).take(16).collect();
+        let c = app.state::<Player>().run.lock().unwrap().as_ref().map(|r| r.cmd.clone()).ok_or("O player não está aberto.")?;
+        let mut c = c.lock().unwrap();
+        c.manda(&json!(["set_property", "lavfi-complex", ""]))?;
+        if l.len() < 2 {
+            return c.manda(&json!(["set_property", "aid", l.first().map(|n| json!(n)).unwrap_or(json!("no"))]));
+        }
+        c.manda(&json!(["set_property", "aid", "no"]))?;
+        return c.manda(&json!(["set_property", "lavfi-complex", format!("{}[ao]", crate::corte::junta(&l))]));
+    }
     let ok = match g(0) {
         "set_property" | "cycle" | "add" => PROPS.contains(&g(1)) && (g(1) != "af" || ["", "dynaudnorm=g=5:f=250:r=0.9:p=0.5"].contains(&g(2))),
         "get_property" => g(1) == "time-pos",

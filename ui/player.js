@@ -136,13 +136,41 @@ const coFim=()=>co.ate||P.duration||0;
 const coNome=()=>{const n=F.videos[F.idx]?.nome||'',d=new Date();return n&&!/, \d\d:\d\d$/.test(n)?n:`Corte ${d.toLocaleDateString('pt-BR').replace(/\//g,'-')} ${String(d.getHours()).padStart(2,'0')}h${String(d.getMinutes()).padStart(2,'0')}`};
 const PE=[['','Deitado','Como foi gravado'],['corta','Em pé, uma parte da tela','Para TikTok, Shorts e Reels'],['inteiro','Em pé, a tela toda','Com o fundo desfocado em cima e embaixo']];
 const seg3=(k,o,v)=>`<div class="s3">${o.map(([a,t])=>`<button data-fx="${k}" data-v="${a}" aria-pressed="${String(v)===String(a)}">${t}</button>`).join('')}</div>`;
+/* as faixas de som do clipe, para escolher quais vao no corte */
+const NAU={Microfone:'Meu microfone',PC:'PC (música, navegador)'};
+function audP(){
+  const au=faixas('audio').filter(t=>!t.external);if(au.length<2)return au.map(t=>({k:'Som',n:'Som do clipe',id:t.id}));
+  const l=au.map((t,i)=>{const k=nmA[i]||t.title||`Faixa ${i+1}`;return{k,n:NAU[k]||k,id:t.id}});
+  return nmA[0]==='Tudo'?l.filter(x=>!x.k.startsWith('Tudo')):l;
+}
+const audL=k=>!(pref.corteSem||[]).includes(k);
+/* os números das faixas que vão no corte. Com tudo ligado, vale a que já junta tudo: ela tem até o que não ganhou faixa própria */
+function audN(){
+  const p=audP(),on=p.filter(x=>audL(x.k)),t=nmA[0]==='Tudo'?faixas('audio').filter(t=>!t.external):null;
+  if(t&&on.length&&on.length===p.length)return[t[0].id];
+  if(t&&p.some(x=>x.k==='Microfone')&&on.length===p.length-1&&!audL('Microfone')){const i=nmA.indexOf('Tudo sem o microfone');if(i>0&&t[i])return[t[i].id]}
+  return on.map(x=>x.id);
+}
+function audH(){
+  const p=audP();if(!p.length)return'';const on=p.filter(x=>audL(x.k)),j=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l[l.length-1]:l[0];
+  const fora=nmA[0]==='Tudo'&&on.length&&audN().length&&!nmA[faixas('audio').findIndex(t=>t.id===audN()[0])]?.startsWith('Tudo')&&!nmA.includes('PC');
+  return`<h2>Áudio</h2>${p.map(x=>`<button class="fxa" data-au="${esc(x.k)}" aria-pressed="${audL(x.k)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6v4h3l4 3V3L5 6z"/>${audL(x.k)?'<path class="l" d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.5a6.5 6.5 0 0 1 0 9"/>':'<path class="l" d="m11.5 6 3.5 4m0-4-3.5 4"/>'}</svg><span>${esc(x.n)}</span><small>${audL(x.k)?'Vai no corte':'Fica de fora'}</small></button>`).join('')}
+  <p class="tot">${on.length?p.length>1?`O corte sai com: ${esc(j(on.map(x=>x.k==='Microfone'?'microfone':x.k==='Jogo'?'jogo':x.k)))}.`:'':'O corte sai sem som.'}${fora?' Este clipe não tem a faixa PC: se tocava música, ela fica de fora.':''}</p>`;
+}
+/* toca no player do jeito que vai sair. `aA`: a faixa que tocava antes de abrir o painel */
+let aA=null,aT='';
+function audT(){
+  if(!faixas('audio').length)return;const n=audN(),k=n.join();if(k===aT)return;
+  if(aA==null)aA=P.aid||'auto';aT=k;mpv('faixas',n).catch(()=>{});
+}
+function audV(){if(aA==null)return;const a=aA;aA=null;aT='';mpv('faixas',[]).then(()=>mpv('set_property','aid',a)).catch(()=>{})}
 function corteH(){
   const q=String(pref.corte??'20'),x=co.fx,m=(t,k)=>`<div class="mk"><span>${t}<output id="o${k}"></output></span><button class="b" data-ck="${k}" data-d="-0.1" aria-label="${t}: voltar um pouco">−</button><button class="b" data-ck="${k}" data-d="0.1" aria-label="${t}: avançar um pouco">+</button><button class="b txt" data-cm="${k}">Marcar aqui</button></div>`;
   return`<h2>Cortar</h2>${mom.length?`<button class="b txt" data-cmom>Usar o momento mais barulhento</button>`:''}${m('Começo','de')}${m('Fim','ate')}<p class="tot" id="ctot"></p>
   <h2>Câmera lenta</h2>${seg3('lv',[['0','Não'],['0.5','Metade'],['0.25','Um quarto']],x.lon?x.lv:0)}${x.lon?`${m('Lenta de','lde')}${m('Lenta até','late')}`:''}
   <h2>Formato</h2>${PE.map(([k,t,s])=>op(`data-pe="${k}"`,x.pe===k,t,s)).join('')}${x.pe==='corta'?`<label class="cx"><span>Parte da tela</span><input id="cxr" type="range" min="0" max="1000" value="${Math.round(x.x*1000)}"></label><p class="tot">Ou arraste o quadro em cima do vídeo.</p>`:''}
   <h2>Texto</h2><textarea id="ctx" rows="2" maxlength="160" placeholder="Escreva algo em cima do vídeo" aria-label="Texto em cima do vídeo">${esc(x.texto)}</textarea><div id="ctxo" ${x.texto.trim()?'':'hidden'}>${seg3('lugar',[['cima','Em cima'],['meio','No meio'],['baixo','Embaixo']],x.lugar)}${seg3('quando',[['todo','O vídeo todo'],['comeco','Só no começo'],...(x.lon?[['lenta','Na lenta']]:[])],x.quando)}</div>
-  <h2>Tamanho</h2>${TAM.map(([k,t,s])=>op(`data-ct="${k}"`,q===k,t,s)).join('')}${op('data-cs',pref.corteMudo,'Tirar o som')}
+  ${audH()}<h2>Tamanho</h2>${TAM.map(([k,t,s])=>op(`data-ct="${k}"`,q===k,t,s)).join('')}
   <input id="cnome" type="text" maxlength="90" placeholder="Nome: ${esc(coNome())}" aria-label="Nome do vídeo" value="${esc(co.nome)}"><div id="cfim"></div>`;
 }
 /* parte lenta dentro do corte: [de, ate] ou null */
@@ -175,9 +203,9 @@ function coBaixo(){
   e.innerHTML=co.on?`<div class="prog"><i><u style="width:${co.pct}%"></u></i><span>${co.txt||'Começando…'}</span></div><button class="b txt" data-cp>Cancelar</button>`
     :`${co.erro?`<p class="cerr">${esc(co.erro)}</p>`:''}${f?`<p class="cok"><b>Pronto, ${(f.tam/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})} MB.</b> ${f.copiou?'Já copiei: é só dar Ctrl+V na conversa do Discord.':'Está na pasta dos cortes.'}</p><button class="b txt" data-cv="1">Copiar de novo</button><button class="b txt" data-cv="0">Mostrar na pasta</button>`:''}<button class="b txt p" data-cj>${f?'Cortar de novo':'Cortar'}</button>`;
 }
-function abriuCorte(){numeros();marcas();coBaixo();laco()}
+function abriuCorte(){audT();numeros();marcas();coBaixo();laco()}
 function laco(){if(co.mexeu){mpv('set_property','ab-loop-a',co.de).catch(()=>{});mpv('set_property','ab-loop-b',coFim()).catch(()=>{})}}
-function fechaCorte(){for(const k of['ab-loop-a','ab-loop-b'])mpv('set_property',k,'no').catch(()=>{});$('#tcort').hidden=$('#tlen').hidden=$('#prev').hidden=true;$('#prev').dataset.k='';if(velC!==1){velC=1;mpv('set_property','speed',1).catch(()=>{})}}
+function fechaCorte(){audV();for(const k of['ab-loop-a','ab-loop-b'])mpv('set_property',k,'no').catch(()=>{});$('#tcort').hidden=$('#tlen').hidden=$('#prev').hidden=true;$('#prev').dataset.k='';if(velC!==1){velC=1;mpv('set_property','speed',1).catch(()=>{})}}
 function marcaC(k,t){
   const d=P.duration||0;t=Math.max(0,Math.min(d,Math.round(t*100)/100));
   if(k==='lde'||k==='late'){const x=co.fx;if(k==='lde'){x.lde=Math.min(t,d-.2);if(x.late-x.lde<.2)x.late=Math.min(d,x.lde+1)}else{x.late=Math.max(t,.2);if(x.late-x.lde<.2)x.lde=Math.max(0,x.late-1)}co.fez=null;co.erro='';numeros();marcas();coBaixo();return}
@@ -187,7 +215,7 @@ function marcaC(k,t){
 const marcaAqui=async k=>{const t=await mpv('get_property','time-pos');marcaC(k,t);flash({de:'Começo marcado',ate:'Fim marcado',lde:'Lenta daqui',late:'Lenta até aqui'}[k])};
 async function fazCorte(){
   const v=F.videos[F.idx],x=co.fx,l=lento();co.on=true;co.pct=0;co.txt='';co.erro='';co.fez=null;coBaixo();
-  try{co.fez=await call('corta',{partes:[{path:v.path,de:co.de,ate:co.ate}],limite:+(pref.corte??20),mudo:!!pref.corteMudo,fx:{pe:x.pe,x:x.x,texto:x.texto.trim(),lugar:x.lugar,quando:x.quando==='lenta'&&!l?'todo':x.quando,lenta:l?[l[0],l[1],x.lv]:null},nome:co.nome.trim()||coNome(),jogo:F.titulo&&F.titulo!==v.nome?F.titulo:'Vídeos'})}
+  try{co.fez=await call('corta',{partes:[{path:v.path,de:co.de,ate:co.ate}],limite:+(pref.corte??20),mudo:false,faixas:faixas('audio').length?audN():null,fx:{pe:x.pe,x:x.x,texto:x.texto.trim(),lugar:x.lugar,quando:x.quando==='lenta'&&!l?'todo':x.quando,lenta:l?[l[0],l[1],x.lv]:null},nome:co.nome.trim()||coNome(),jogo:F.titulo&&F.titulo!==v.nome?F.titulo:'Vídeos'})}
   catch(e){co.erro=String(e)==='Cancelado.'?'':String(e)}finally{co.on=false;coBaixo();$('#cfim')?.scrollIntoView({block:'nearest'})}
 }
 async function abreCorte(){if(await call('pl_cortar',{abrir:false})&&F.kind==='clipe')abrePainel('co')}
@@ -221,7 +249,7 @@ document.addEventListener('click',e=>{
     else if(D.ct!=null){pref.corte=D.ct;guarda();abrePainel('co')}
     else if(D.mom!=null){await mpv('seek',Math.max(0,+D.mom-3),'absolute+exact')}
     else if('cmom'in D){const x=[...mom].sort((a,b)=>b[1]-a[1])[0];marcaC('de',Math.max(0,x[0]-8));marcaC('ate',Math.min(P.duration,x[0]+5));await mpv('seek',co.de,'absolute+exact')}
-    else if('cs'in D){pref.corteMudo=!pref.corteMudo;guarda();abrePainel('co')}
+    else if(D.au!=null){const l=pref.corteSem||[];pref.corteSem=l.includes(D.au)?l.filter(x=>x!==D.au):[...l,D.au];guarda();mudou();abrePainel('co')}
     else if('cj'in D)await fazCorte();else if('cp'in D)await call('corta_para');
     else if(D.cv!=null){await call('arquivo',{path:co.fez.path,copiar:D.cv==='1'});if(D.cv==='1')flash('Copiado')}
     else if(D.dub!=null){pref.dub=D.dub;guarda();if(F.item&&pref.obras?.[F.item])delete pref.obras[F.item].a;aplicou=false;aplica();abrePainel('aud')}
@@ -272,7 +300,7 @@ async function comeca(){
   const L=T.event.listen;
   await L('pl_pct',e=>{if(carregou)return;espera('Preparando o player','Só na primeira vez: são 44 MB, e depois ele abre na hora.');$('#eb').classList.add('on');$('#eb u').style.width=e.payload+'%'});
   await L('pl',e=>{const{n,v}=e.payload;
-    if(n==='file-loaded'){carregou=true;subiu=null;espera(null);aplica();acorda();buscaMom();nmA=[];{const p=F.videos[F.idx]?.path;if(p&&F.kind==='clipe')call('faixas_nome',{path:p}).then(l=>{if(F.videos[F.idx]?.path===p)nmA=l}).catch(()=>{})}return}
+    if(n==='file-loaded'){carregou=true;subiu=null;espera(null);aplica();acorda();buscaMom();nmA=[];{const p=F.videos[F.idx]?.path;if(p&&F.kind==='clipe')call('faixas_nome',{path:p}).then(l=>{if(F.videos[F.idx]?.path===p){nmA=l;if(painel==='co')abrePainel('co')}}).catch(()=>{})}return}
     if(n==='end-file'){if(v==='error')espera('Não deu para abrir o vídeo','O arquivo pode estar incompleto ou corrompido.',true);return}
     if(n==='fechou'){carregou=false;espera('O player fechou','Clique para abrir de novo.',true);return}
     P[n]=v;V[n]?.()});

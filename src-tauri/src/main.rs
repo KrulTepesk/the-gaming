@@ -718,9 +718,9 @@ async fn clip_apaga(app: AppHandle, s: State<'_, App>, paths: Vec<String>) -> R<
 /* ---------- cortar e juntar ---------- */
 
 #[tauri::command]
-async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, fx: Option<corte::Fx>, mont: Option<corte::Mont>, nome: String, jogo: String) -> R<Value> {
+async fn corta(app: AppHandle, s: State<'_, App>, partes: Vec<corte::Parte>, limite: u64, mudo: bool, faixas: Option<Vec<usize>>, fx: Option<corte::Fx>, mont: Option<corte::Mont>, nome: String, jogo: String) -> R<Value> {
     let a = s.inner().clone();
-    bg(move || corte::faz(&app, &a, partes, limite, mudo, fx.unwrap_or_default(), mont, nome, jogo)).await
+    bg(move || corte::faz(&app, &a, partes, limite, mudo, faixas, fx.unwrap_or_default(), mont, nome, jogo)).await
 }
 #[tauri::command]
 fn corta_para(app: AppHandle) {
@@ -2269,8 +2269,8 @@ fn main() {
                         let ps: Vec<_> = l.lines().map(|x| corte::Parte { path: x.trim().into(), de: 0.5, ate: 4.0 }).collect();
                         let fx = json!({"pe": "corta", "x": 0.5, "texto": "TESTE: ação", "lugar": "cima", "quando": "todo", "lenta": [1.0, 2.0, 0.5]});
                         let t = Instant::now();
-                        let r = corte::faz(&h, &a, ps.clone(), 20, false, Default::default(), None, "Teste de ação".into(), "Jogo".into());
-                        let f = corte::faz(&h, &a, ps[..1].to_vec(), 20, false, serde_json::from_value(fx).unwrap(), None, "Em pé".into(), "Jogo".into());
+                        let r = corte::faz(&h, &a, ps.clone(), 20, false, None, Default::default(), None, "Teste de ação".into(), "Jogo".into());
+                        let f = corte::faz(&h, &a, ps[..1].to_vec(), 20, false, None, serde_json::from_value(fx).unwrap(), None, "Em pé".into(), "Jogo".into());
                         let _ = std::fs::write(a.dir.join("corte.json"), json!({"r": r.as_ref().ok(), "erro": r.as_ref().err(), "fx": f.as_ref().ok(), "erro_fx": f.as_ref().err(), "seg": t.elapsed().as_secs_f64()}).to_string());
                         break;
                     }

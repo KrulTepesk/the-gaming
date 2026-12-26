@@ -1,5 +1,15 @@
 [
   {
+    "versao": "0.12.4",
+    "data": "2026-12-26",
+    "titulo": "Escolha o áudio do corte",
+    "itens": [
+      {"tipo": "novo", "texto": "No Cortar, escolha quais faixas de áudio vão no vídeo: jogo, seu microfone, Discord, TeamSpeak e PC. O som muda na hora no player, para você ouvir antes de cortar."},
+      {"tipo": "novo", "texto": "A música, o navegador e os outros programas agora ganham uma faixa só deles nos clipes, chamada PC. Vale para os clipes gravados a partir desta versão."},
+      {"tipo": "melhoria", "texto": "O app lembra as faixas que você tirou. Também vale para clipes do NVIDIA App e do Discord que tenham mais de uma faixa."}
+    ]
+  },
+  {
     "versao": "0.12.3",
     "data": "2026-12-25",
     "titulo": "Barra de busca em cada aba",
