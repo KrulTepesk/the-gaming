@@ -1,46 +1,34 @@
 {
-  "versao": "0.12.2",
-  "titulo": "Discord, TeamSpeak e microfone nos clipes",
+  "versao": "0.12.3",
+  "titulo": "Barra de busca em cada aba",
   "itens": [
     {
-      "tipo": "correcao",
-      "texto": "O som do Discord, do TeamSpeak e do resto do PC agora entra nos clipes. O app grava tudo o que sai no seu fone, sem depender de o Windows separar cada programa."
+      "tipo": "novo",
+      "texto": "Barra de busca no topo de Animes, Séries, Filmes, Mangás e Jogos. Cada aba só mostra o tipo dela."
     },
     {
       "tipo": "novo",
-      "texto": "Escolha de microfone nas opções da gravação. No automático, o app usa o mesmo que o Discord ou o TeamSpeak estiver usando."
+      "texto": "A busca mostra junto o que já está na sua estante e o que dá para adicionar, com o botão Adicionar ali mesmo. Em Jogos, entram também os instalados no PC."
+    },
+    {
+      "tipo": "melhoria",
+      "texto": "A busca acha sem acento, pelo nome em inglês ou japonês e, na sua estante, com letra trocada."
     },
     {
       "tipo": "novo",
-      "texto": "Conferir antes de jogar: uma barra para cada som mostra, ao vivo, o que está chegando do jogo, dos microfones, do Discord e do TeamSpeak."
-    },
-    {
-      "tipo": "novo",
-      "texto": "Você decide o que entra no clipe: tudo o que sai no fone, ou só o jogo e a conversa."
+      "texto": "Ctrl+F vai para a barra e Esc limpa."
     },
     {
       "tipo": "melhoria",
-      "texto": "Se um som não chegar durante a partida, o app avisa na aba Clipes e escreve no relatório, em vez de deixar a faixa de fora sem dizer nada."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "Clipes com o som baixo demais ficam mais altos sozinhos, sem estourar."
-    },
-    {
-      "tipo": "melhoria",
-      "texto": "O player mostra o nome de cada faixa de som dos clipes gravados pelo Tsuzuku."
-    },
-    {
-      "tipo": "correcao",
-      "texto": "Cortar e Diminuir somavam o som do jogo duas vezes nos clipes com várias faixas."
+      "texto": "A busca de jogos deixa de fora conteúdo extra, trilha sonora e programas da Steam."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.2/Tsuzuku.exe",
-    "sha256": "bf2d9a7f58abb0ab06d87456cf9575fd16605ddefef255a430709b6b526e727a"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.3/Tsuzuku.exe",
+    "sha256": "649e45099ae5810928e77681eded843c74a2e9e54fa5aaf3d8dd543b478b70ea"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.2/Tsuzuku-Instalador.exe",
-    "sha256": "09d88356ecf3fa8e4ce796982f58a0157d570ba7f72d555377d0a59e547a86b1"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.3/Tsuzuku-Instalador.exe",
+    "sha256": "c74f09cd9a214b0ed7a769b611349a1a8835064b6aab287be4bc735486353f70"
   }
 }
