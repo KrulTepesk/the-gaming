@@ -11,6 +11,8 @@ for n,v in F.items():print('  ',n,v)
 ruim=0
 for a in sys.argv[2:]:
     if a[0]=='-':ok=a[1:] not in F
+    elif a[0]=='~': # so a presenca: aqui o microfone de mentira ouve o jogo, e as duas copias podem se anular em parte
+        n,q=a[1:].split('=');ok=n in F and min(F[n][int(t)] for t in q.split(','))>-62
     else:
         n,q=a.split('=');q=[int(x) for x in q.split(',')];ok=n in F and min(F[n][t] for t in q)>-62 and all(F[n][t]<min(F[n][u] for u in q)-20 for t in T if t not in q)
     print('ok' if ok else 'ERRADO',a);ruim|=not ok

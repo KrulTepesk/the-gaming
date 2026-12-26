@@ -53,7 +53,7 @@ foreach ($e in @(0x12, 0), @(0x77, 0), @(0x77, 2), @(0x12, 2)) { [T]::keybd_even
 Espera 'clipe pelo atalho Alt+F8' { (Banco "SELECT COUNT(*) FROM clips WHERE tipo='manual'") -eq '[[1]]' } 30
 Start-Sleep 2
 $ult = Get-ChildItem "$env:TG_VIDEOS/Tsuzuku" -Recurse -Filter *.mp4 | Sort-Object LastWriteTime | Select-Object -Last 1
-if ($temsom) { python prova/ouve.py $ult.FullName 'Tudo=700,1318' 'Jogo=1318' 'Discord=700'; if ($LASTEXITCODE) { Get-Content $rel -Tail 40; throw 'O som do Discord nao entrou no clipe' }; Write-Host 'ok: o Discord entra no clipe' } else { Write-Host 'aviso: sem placa de som, nao conferi o Discord' }
+if ($temsom) { python prova/ouve.py $ult.FullName '~Tudo=700,1318' 'Tudo sem o microfone=700,1318' 'Jogo=1318' 'Discord=700'; if ($LASTEXITCODE) { Get-Content $rel -Tail 40; throw 'O som do Discord nao entrou no clipe' }; Write-Host 'ok: o Discord entra no clipe' } else { Write-Host 'aviso: sem placa de som, nao conferi o Discord' }
 Get-Process Discord -ErrorAction SilentlyContinue | Stop-Process -Force
 $m = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $p.Id }; Write-Host "memoria gravando: $([math]::Round($m.WorkingSetSize/1MB)) MB"
 $l = Get-ChildItem $env:TG_VIDEOS -Recurse -File; $l | ForEach-Object { Write-Host "$($_.FullName) $([math]::Round($_.Length/1KB)) KB"; python prova/ve.py $_.FullName 2>$null | Where-Object { $_ -notlike 'IMG*' }; if ($LASTEXITCODE) { throw 'O clipe nao abre' } }
