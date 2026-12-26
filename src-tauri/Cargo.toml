@@ -1,6 +1,6 @@
 [package]
 name = "tsuzuku"
-version = "0.12.4"
+version = "0.13.0"
 edition = "2021"
 description = "Tsuzuku - sua central de animes, mangas, series, jogos e musica"
 
@@ -15,6 +15,13 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = { version = "2", default-features = false, features = ["json", "native-tls", "gzip"] }
 native-tls = "0.2"
+# a aba LoL, que veio do Last Pick
+ureq3 = { package = "ureq", version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
+flate2 = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+fastrand = "2"
 sha2 = "0.10"
 regex-lite = "0.1"
 getrandom = "0.3"

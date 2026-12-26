@@ -2,7 +2,7 @@
 let recL=[],dk='';let itens=[],conf={},pag='hoje',tocando=null,syncing=false;
 const f={kind:'',st:{},q:'',ord:'recente'},so={t:40,m:'tanto'};let per='semana',ano=new Date().getFullYear(),met='ep';
 const ATALHOS=['Ctrl+Alt+G','Ctrl+Shift+Space','Alt+Space','Ctrl+Alt+F',''];
-const PAG={hoje:'Hoje',animes:'Animes',series:'Séries',filmes:'Filmes',mangas:'Mangás',jogos:'Jogos',descobrir:'Descobrir',clipes:'Clipes',listas:'Listas',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
+const PAG={hoje:'Hoje',animes:'Animes',series:'Séries',filmes:'Filmes',mangas:'Mangás',jogos:'Jogos',lol:'LoL',descobrir:'Descobrir',clipes:'Clipes',listas:'Listas',musicas:'Músicas',rotina:'Rotina',retro:'Retrospectiva',ajustes:'Ajustes'};
 const TEMA={'':'Noite',papel:'Papel',neon:'Neon',lua:'Lua de sangue',mata:'Floresta'};
 const hora=()=>+(conf.hora??5),diaS=()=>+(conf.dia??3);
 const item=id=>itens.find(x=>x.id===+id);
@@ -1046,12 +1046,12 @@ function agora(t){tocando=t;const k=t?[t.title,t.artist,t.playing,t.counts,!!t.c
   L('now',e=>agora(e.payload));
   /* vários avisos seguidos viram uma atualização só */
   let indo=false,mais=false;
-  L('changed',()=>tenta(async()=>{if(indo){mais=true;return}indo=true;try{do{mais=false;await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select')||pag==='clipes'&&escm)continue;await render()}while(mais)}finally{indo=false}}));
+  L('changed',()=>tenta(async()=>{if(indo){mais=true;return}indo=true;try{do{mais=false;await loadItens();if(pag==='hoje'&&$('.esc')||$('#nt input')?.value||document.activeElement?.matches('main input,main select,main textarea')||pag==='clipes'&&escm)continue;await render()}while(mais)}finally{indo=false}}));
   L('update',e=>{const er=up?.erro;up={...e.payload,erro:e.payload.busy?'':er};faixaUp()});
   L('diminui',e=>faixaD(e.payload));
   L('corte',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload.pct+'%';$('span',p).textContent=`${e.payload.de_novo?'Ajustando o tamanho':'Gravando'}, ${e.payload.pct}%`}});
   L('pl_pct',e=>{const p=$('#jp .prog');if(p){$('u',p).style.width=e.payload+'%';$('span',p).textContent=`Preparando o player, só na primeira vez: ${e.payload}%`}});
-  const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir')};L('ir',()=>tenta(alvo));
+  const alvo=async()=>{const a=await call('pendente');if(a==='sessao')await A.sessao();else if(a==='descobrir')await vai('descobrir');else if(a?.startsWith('lol/'))await lolVai(a)};L('ir',()=>tenta(alvo));
   L('g_teste',e=>{conf.g_teste=JSON.stringify(e.payload);if(!e.payload.ok){conf.grava='0';delete conf.g_visto}gravP()});
   L('sons',e=>{if(!sMt)return;sM=e.payload?.sons?e.payload:null;if(!e.payload)sMt=0;sonsD()});$('#dlg').addEventListener('close',()=>tenta(somPara));
   L('gravando',e=>{gr={...e.payload};gravP()});

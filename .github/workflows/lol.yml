@@ -1,0 +1,32 @@
+# A aba LoL no Windows de verdade, com os icones reais da Riot e partidas inventadas.
+name: LoL
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
+jobs:
+  tela:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: windows-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - working-directory: src-tauri
+        run: |
+          cargo test --locked --release lp::
+          if ($LASTEXITCODE) { exit 1 }
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target/release/tsuzuku.exe ../Tsuzuku.exe
+          "{0:N1} MB" -f ((Get-Item ../Tsuzuku.exe).Length / 1MB)
+      - run: pip install playwright psutil
+      - run: python -u .github/lol_tela.py
+        env: {PYTHONUTF8: '1'}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: prints-lol, path: prints, if-no-files-found: ignore}

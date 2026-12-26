@@ -14,6 +14,7 @@ mod gravador;
 mod imagens;
 mod local;
 mod lol;
+mod lp;
 mod mal;
 mod mp4;
 #[cfg(windows)]
@@ -1760,6 +1761,7 @@ fn show(app: &AppHandle) {
         .min_inner_size(760.0, 540.0)
         .center()
         .visible(false)
+        .enable_clipboard_access()
         .build()
     {
         janela_lembra(&w, "janela");
@@ -1830,6 +1832,34 @@ fn pendente() -> Option<String> {
     ALVO.lock().unwrap().take()
 }
 
+/* ---------- a aba LoL ---------- */
+
+/// Os pedidos da aba: o motor liga no primeiro.
+#[tauri::command]
+async fn lol_pede(s: State<'_, App>, l: State<'_, Arc<lp::Lol>>, rota: String, corpo: Option<Value>) -> R<Value> {
+    let (dir, l) = (s.dir.clone(), l.inner().clone());
+    bg(move || lol_resp(lp::server::pede(&l.liga(&dir), &rota, corpo.map(|v| v.to_string().into_bytes())))).await
+}
+
+/// O print colado vai inteiro, como veio.
+#[tauri::command]
+async fn lol_print(s: State<'_, App>, l: State<'_, Arc<lp::Lol>>, req: tauri::ipc::Request<'_>) -> R<Value> {
+    let tauri::ipc::InvokeBody::Raw(b) = req.body() else { return Err("Imagem vazia.".into()) };
+    let (dir, l, b) = (s.dir.clone(), l.inner().clone(), b.clone());
+    bg(move || lol_resp(lp::server::pede(&l.liga(&dir), "print", Some(b)))).await
+}
+
+fn lol_resp((code, b): (u16, Vec<u8>)) -> R<Value> {
+    let v: Value = serde_json::from_slice(&b).unwrap_or_default();
+    if code == 200 { Ok(v) } else { Err(v["error"].as_str().unwrap_or("Não deu certo. Tente de novo.").to_string()) }
+}
+
+/// A pessoa esta com a aba na frente: os avisos do Windows nao precisam aparecer.
+#[tauri::command]
+fn lol_olha(on: bool) {
+    lp::OLHANDO.store(on, Ordering::Relaxed);
+}
+
 /// Clique num aviso do Windows: "the-gaming:marcar/CODIGO", "assistir/OBRA", "sessao" ou "abrir".
 fn aviso_clicado(app: &AppHandle, alvo: &str) {
     let a = app.state::<App>().inner().clone();
@@ -1868,7 +1898,7 @@ fn aviso_clicado(app: &AppHandle, alvo: &str) {
             let _ = app.emit("changed", ());
         }
     } else {
-        if alvo == "sessao" || alvo == "descobrir" {
+        if alvo == "sessao" || alvo == "descobrir" || alvo.starts_with("lol/") {
             *ALVO.lock().unwrap() = Some(alvo.into());
         }
         show(app);
@@ -1979,6 +2009,7 @@ fn watch(app: AppHandle, a: App) {
             let gd = t_game.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
             t_game = Some(Instant::now());
             let p: Vec<String> = sys::procs().iter().map(|x| x.to_lowercase()).collect();
+            lp::ANTIGO.store(p.iter().any(|x| x == "lastpick.exe"), Ordering::Relaxed);
             let c = a.db.lock().unwrap();
             let g = games.tick(&c, now, gd, &p, sys::steam_running().as_deref()).unwrap_or(None);
             local::JOGANDO.store(g.is_some(), Ordering::SeqCst);
@@ -2153,7 +2184,7 @@ fn main() {
             hide_track, hidden_tracks, players, stats, tasks, add_task, del_task, do_task, settings, set_setting, bgs, get_bg, add_bg, del_bg, autostart, sug, sug_resp, ler, metas, add_meta, del_meta, conquistas, ofertas, recs, rec_no, img_data, save_png, tel, mal_ligar, mal_desligar, atalho, fecha_rapida, abre_rapida, abre_ficha,
             escolhe_musica, quadro, duracao, momentos, faixas_nome, diminui, programas, icone, junto, jogo_dados, continuacoes, continua_nao, continua_volta, animes_da_temporada, area_trabalho, jogo_atalho, jogar, clip_marca, clip_apaga, corta, corta_para, baixados_ver, baixados_pasta, baixados_liga, prontos, discord_liga, pl_cortar, pendente,
             grava_estado, grava_muda, grava_clipa, grava_fps, grava_testa, grava_relatorio, grava_mics, grava_mede, clip_fica, clipes, clip_jogo, clip_pasta, miniatura, arquivo, local_poe, local_lista, assistir, pl_inicia, pl_estado, pl_cmd, pl_vai, pl_junta, pl_janela, cap_estado, cap_abre, cap_pagina,
-            procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto
+            procs, open_url, export, import, find_images, set_image, proc_icon, update_state, check_update, install_update, changelog, pronto, lol_pede, lol_print, lol_olha
         ])
         // paginas do capitulo aberto: http://paginas.localhost/CAPITULO/PAGINA
         .register_asynchronous_uri_scheme_protocol("paginas", |ctx, req, resp| {
@@ -2178,6 +2209,18 @@ fn main() {
                 Some((d, t)) => b.header("Content-Type", t).header("Cache-Control", "max-age=31536000, immutable").body(d),
                 None => b.status(404).body(vec![]),
             }.unwrap()
+        })
+        // icones do LoL, guardados no PC: http://lol.localhost/champion/Ahri.png
+        .register_asynchronous_uri_scheme_protocol("lol", |ctx, req, resp| {
+            let h = ctx.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let r = h.state::<Arc<lp::Lol>>().pega().and_then(|a| lp::server::imagem(&a, req.uri().path()));
+                let b = tauri::http::Response::builder();
+                resp.respond(match r {
+                    Some((d, t)) => b.header("Content-Type", t).header("Cache-Control", "max-age=86400").body(d),
+                    None => b.status(404).body(vec![]),
+                }.unwrap());
+            });
         })
         .setup(|app| {
             let dir = std::env::var("TG_DIR").map(Into::into).or_else(|_| app.path().app_local_data_dir())?;
@@ -2207,6 +2250,10 @@ fn main() {
             app.manage(local::Manga::default());
             app.manage(MangaPc::default());
             app.manage(Arc::new(corte::Corte::default()));
+            let lol = Arc::new(lp::Lol::default());
+            app.manage(lol.clone());
+            let d2 = dir.clone();
+            std::thread::spawn(move || lol.abre(&d2));
             let tel = db::setting(&a.db.lock().unwrap(), "tel").as_deref() == Some("1");
             let _ = teclas(app.handle(), &a);
             if tel {
@@ -2286,9 +2333,13 @@ fn main() {
         .run(|app, ev| {
             if let tauri::RunEvent::Exit = ev {
                 player::para(app); // guarda onde o video parou
+                app.state::<Arc<lp::Lol>>().guarda();
             }
             // fechar a janela libera a memoria dela, mas a contagem continua na bandeja
-            if let tauri::RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } = ev {
+            if let tauri::RunEvent::WindowEvent { ref label, event: tauri::WindowEvent::Destroyed, .. } = ev {
+                if label == "main" {
+                    lp::OLHANDO.store(false, Ordering::Relaxed);
+                }
                 if app.webview_windows().is_empty() {
                     imagens::solta();
                 }
