@@ -6,6 +6,7 @@ os.makedirs('prints',exist_ok=True)
 for d in(W,A):shutil.rmtree(d,ignore_errors=True)
 if os.path.exists(AV):os.remove(AV)
 env=dict(os.environ,TG_AUTOTESTE=os.path.join(T,'a.json'),TG_DIR=W,TG_LASTPICK=A,TG_LOL_BASE='http://127.0.0.1:9931',WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333')
+for h in('HKLM','HKCU'):subprocess.run(['reg','add',h+r'\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments','/v','Tsuzuku.exe','/t','REG_SZ','/d','--remote-debugging-port=9333','/f'],check=True,capture_output=True)
 R=subprocess.Popen([sys.executable,'.github/riot.py','9931','real'],stdout=open('riot.log','w'),stderr=subprocess.STDOUT)
 def abre():
     p=subprocess.Popen(['./Tsuzuku.exe'],env=env)
