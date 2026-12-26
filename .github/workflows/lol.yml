@@ -24,7 +24,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item target/release/tsuzuku.exe ../Tsuzuku.exe
           "{0:N1} MB" -f ((Get-Item ../Tsuzuku.exe).Length / 1MB)
-      - run: pip install playwright psutil
+      - run: pip install playwright psutil pillow
       - run: python -u .github/lol_tela.py
         env: {PYTHONUTF8: '1'}
       - uses: actions/upload-artifact@v4

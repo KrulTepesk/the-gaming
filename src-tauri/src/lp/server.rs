@@ -388,7 +388,8 @@ fn img_url(ver: &str, kind: &str, p: &str) -> Option<String> {
     let dd = dd_base();
     Some(match kind {
         "champion" | "item" | "spell" | "passive" => format!("{dd}/cdn/{ver}/img/{kind}/{}", base(p)),
-        "art" => format!("{dd}/cdn/img/champion/centered/{}", base(p)),
+        // a arte dele e a unica com o nome escrito de outro jeito
+        "art" => format!("{dd}/cdn/img/champion/centered/{}", base(p).replace("Fiddlesticks", "FiddleSticks")),
         "rune" => format!("{dd}/cdn/img/{p}"),
         "pos" => format!("{}svg/position-{}", cd(), base(p)),
         "tier" => format!("{}images/ranked-mini-crests/{}", cd(), base(p)),

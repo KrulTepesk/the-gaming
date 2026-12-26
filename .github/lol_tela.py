@@ -60,7 +60,7 @@ try:
         # todos os campeoes, itens, runas e feiticos do patch existem?
         f=g.evaluate("""async()=>{const D=LOL_.D,u='http://lol.localhost/',l=[...D.champs.flatMap(c=>['champion/'+c.alias+'.png','art/'+c.alias+'_0.jpg']),...D.runes.flatMap(s=>[s.icon,...s.slots.flat().map(r=>r.icon)]).map(x=>'rune/'+x),...['top','jungle','middle','bottom','utility'].map(x=>'pos/'+x+'-light.svg'),...['iron','bronze','silver','gold','platinum','emerald','diamond','master','grandmaster','challenger'].map(x=>'tier/'+x+'.svg'),...Object.values(D.items).filter(i=>i.final||i.boots).filter(i=>i.id<10000).map(i=>'item/'+i.id+'.png')];
           const ruins=[];let k=0;await Promise.all([...Array(12)].map(async()=>{while(k<l.length){const x=l[k++];await new Promise(o=>{const i=new Image;i.onload=o;i.onerror=()=>{ruins.push(x);o()};i.src=u+x})}}));return{total:l.length,ruins}}""")
-        print('   todos os icones:',f['total'],'faltando:',f['ruins']);assert len(f['ruins'])<4
+        print('   todos os icones:',f['total'],'faltando:',f['ruins']);assert not f['ruins']
         h=g.evaluate("(async()=>{let n=0,r=[];for(const c of LOL_.D.champs){const v=await call('lol_pede',{rota:'skills?champ='+c.key,corpo:null}).catch(()=>null);if(v?.length===5)n++;else r.push(c.key)}return[n,r]})()");print('   habilidades:',h);assert not h[1]
         # o leitor de texto do print abre dentro do app?
         o=g.evaluate("(async()=>{const w=await LOL_.ocr(),c=document.createElement('canvas');c.width=420;c.height=90;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,420,90);x.fillStyle='#000';x.font='48px Arial';x.fillText('Suporte',20,60);return(await w.recognize(c)).data.text.trim()})()");print('   leitor de print leu:',o);assert 'Suporte' in o
@@ -71,5 +71,11 @@ try:
         g.evaluate("document.title");time.sleep(1);subprocess.run(['taskkill','/IM','Tsuzuku.exe','/F','/T'],capture_output=True);time.sleep(3);shutil.copytree(os.path.join(W,'lol'),A);shutil.rmtree(os.path.join(W,'lol'));p,g=abre();time.sleep(2);g.evaluate("vai('lol')")
         esp(g,"$('#main').innerText.includes('Sua meta agora')||$('#main').innerText.includes('Você está de')",60);s=g.evaluate("LOL_.S");print('   veio do Last Pick:',s['riotId'],s['games'],'partidas, chave',s['hasKey'],s['keyEnd'],'(antes',n,')');assert s['hasKey'] and s['games']==n[0] and os.path.exists(os.path.join(A,'config.json'))
         print('   avisos do navegador:',list(dict.fromkeys(erros))[:12])
+    # as fotos vao no registro, em pedacos
+    import base64,glob,io
+    from PIL import Image
+    for f in sorted(glob.glob('prints/*.png')):
+        b=io.BytesIO();Image.open(f).convert('RGB').save(b,'JPEG',quality=86);t=base64.b64encode(b.getvalue()).decode()
+        for i in range(0,len(t),6000):print('IMG',os.path.basename(f)[:-4],t[i:i+6000])
 finally:
     subprocess.run(['taskkill','/IM','Tsuzuku.exe','/F','/T'],capture_output=True);R.kill();print(open('riot.log',encoding='utf-8').read()[-800:])
