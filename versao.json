@@ -1,26 +1,30 @@
 {
-  "versao": "0.12.4",
-  "titulo": "Escolha o áudio do corte",
+  "versao": "0.13.0",
+  "titulo": "LoL",
   "itens": [
     {
       "tipo": "novo",
-      "texto": "No Cortar, escolha quais faixas de áudio vão no vídeo: jogo, seu microfone, Discord, TeamSpeak e PC. O som muda na hora no player, para você ouvir antes de cortar."
+      "texto": "Aba LoL, com tudo o que o Last Pick faz: draft, a partida ao vivo com elo e campeões dos dez jogadores, runas e build do seu elo, e a análise das suas partidas."
     },
     {
       "tipo": "novo",
-      "texto": "A música, o navegador e os outros programas agora ganham uma faixa só deles nos clipes, chamada PC. Vale para os clipes gravados a partir desta versão."
+      "texto": "Ícones oficiais de tudo: campeões, itens, runas, feitiços, habilidades, rotas e elos. Passe o mouse para ver o que cada um faz. Ficam guardados no PC e campeão novo aparece sozinho."
+    },
+    {
+      "tipo": "novo",
+      "texto": "Sua chave da Riot, suas partidas, metas, notas e as estatísticas do seu elo vêm do Last Pick sozinhas. O Last Pick continua como está."
     },
     {
       "tipo": "melhoria",
-      "texto": "O app lembra as faixas que você tirou. Também vale para clipes do NVIDIA App e do Discord que tenham mais de uma faixa."
+      "texto": "A coleta de partidas do seu elo para enquanto você joga e volta quando o jogo fecha."
     }
   ],
   "windows": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.4/Tsuzuku.exe",
-    "sha256": "b9405ec15d0ea5aebbfa170d98fe4f95a889fdde3052eee6f7a8bc379a58ce7c"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.13.0/Tsuzuku.exe",
+    "sha256": "660bde98e3705f67ed8167ffe91ebc0de765151cfa0fb3cd7859cd9d815ac650"
   },
   "instalador": {
-    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.12.4/Tsuzuku-Instalador.exe",
-    "sha256": "577d8283cc362bfef3c060c5f49224c8d276fc8050c774688b6aa600787cb63b"
+    "url": "https://github.com/KrulTepesk/the-gaming/releases/download/v0.13.0/Tsuzuku-Instalador.exe",
+    "sha256": "e379a9c223c42fd66cb045e4008e9e1b5343c2f79930c495b49c199ee36f3ade"
   }
 }
