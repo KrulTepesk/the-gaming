@@ -9,13 +9,21 @@ env=dict(os.environ,TG_AUTOTESTE=os.path.join(T,'a.json'),TG_DIR=W,TG_LASTPICK=A
 R=subprocess.Popen([sys.executable,'.github/riot.py','9931','real'],stdout=open('riot.log','w'),stderr=subprocess.STDOUT)
 def abre():
     p=subprocess.Popen(['./Tsuzuku.exe'],env=env)
-    for _ in range(90):
+    u=None
+    for _ in range(60):
         try:
             b=pw.chromium.connect_over_cdp('http://127.0.0.1:9333');pg=[x for c in b.contexts for x in c.pages if 'index.html' in x.url or x.url.rstrip('/').endswith('tauri.localhost')]
             if pg:break
-        except Exception as e:u=e
+            u=[x.url for c in b.contexts for x in c.pages]
+        except Exception as e:u=str(e)
         time.sleep(1)
-    else:raise Exception('nao abriu')
+    else:
+        import urllib.request
+        try:print('json',urllib.request.urlopen('http://127.0.0.1:9333/json',timeout=5).read()[:800])
+        except Exception as e:print('sem porta',e)
+        for q in psutil.process_iter(['name','cmdline']):
+            if q.info['name'] and ('webview' in q.info['name'].lower() or 'suzuku' in q.info['name']):print(q.info['name'],' '.join(q.info['cmdline'] or [])[:700])
+        raise Exception(f'nao abriu: {str(u)[:500]}, saiu {p.poll()}')
     g=pg[0];g.set_default_timeout(20000);g.on('pageerror',lambda e:erros.append(str(e)));g.on('console',lambda m:m.type in('error','warning') and erros.append(m.text));g.set_viewport_size(dict(width=1380,height=860));g.wait_for_function("typeof V==='object'&&V.lol&&document.querySelector('#nav button')");return p,g
 erros=[]
 def esp(g,js,t=60,q=''):
