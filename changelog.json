@@ -1,5 +1,17 @@
 [
   {
+    "versao": "0.12.3",
+    "data": "2026-12-25",
+    "titulo": "Barra de busca em cada aba",
+    "itens": [
+      {"tipo": "novo", "texto": "Barra de busca no topo de Animes, Séries, Filmes, Mangás e Jogos. Cada aba só mostra o tipo dela."},
+      {"tipo": "novo", "texto": "A busca mostra junto o que já está na sua estante e o que dá para adicionar, com o botão Adicionar ali mesmo. Em Jogos, entram também os instalados no PC."},
+      {"tipo": "melhoria", "texto": "A busca acha sem acento, pelo nome em inglês ou japonês e, na sua estante, com letra trocada."},
+      {"tipo": "novo", "texto": "Ctrl+F vai para a barra e Esc limpa."},
+      {"tipo": "melhoria", "texto": "A busca de jogos deixa de fora conteúdo extra, trilha sonora e programas da Steam."}
+    ]
+  },
+  {
     "versao": "0.12.2",
     "data": "2026-12-25",
     "titulo": "Discord, TeamSpeak e microfone nos clipes",

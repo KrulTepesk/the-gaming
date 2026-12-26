@@ -80,8 +80,8 @@ pub fn search(kind: &str, q: &str) -> Result<Vec<Value>, String> {
             let r = done("Steam", agent().get(&format!("{u}/api/storesearch/")).query("term", q).query("l", "brazilian").query("cc", "BR").call())?;
             let list: Vec<Value> = r["items"].as_array().cloned().unwrap_or_default().into_iter()
                 .filter(|g| !g["name"].as_str().unwrap_or("").ends_with("Soundtrack")).collect();
-            let caps = steam_covers(&list.iter().filter_map(|g| g["id"].as_i64()).collect::<Vec<_>>());
-            let mut v: Vec<Value> = list.iter()
+            let (caps, fora) = steam_lojas(&list.iter().filter_map(|g| g["id"].as_i64()).collect::<Vec<_>>());
+            let mut v: Vec<Value> = list.iter().filter(|g| !g["id"].as_i64().is_some_and(|i| fora.contains(&i)))
                 .map(|g| {
                     let id = g["id"].as_i64().unwrap_or(0);
                     json!({"kind":"jogo","title":g["name"],"source":"steam","source_id":id.to_string(),
@@ -117,6 +117,10 @@ pub fn search(kind: &str, q: &str) -> Result<Vec<Value>, String> {
             if kind == "filme" {
                 arg.push_str(",format:MOVIE");
             }
+            // a aba Mangas junta os tres paises, sem os romances
+            if kind == "ler" {
+                arg.push_str(",format_not:NOVEL");
+            }
             let r = anilist(&format!("query($q:String,$t:MediaType{decl}){{Page(perPage:18){{media(search:$q,type:$t,isAdult:false,sort:SEARCH_MATCH{arg}){{{MEDIA}}}}}}}"), vars)
                 .map(|d| d["Page"]["media"].as_array().cloned().unwrap_or_default().iter().map(from_media).collect::<Vec<_>>());
             if kind != "filme" {
@@ -138,9 +142,14 @@ pub fn search(kind: &str, q: &str) -> Result<Vec<Value>, String> {
 
 /// Capa em pe de cada jogo da Steam (o endereco muda de jogo para jogo).
 pub fn steam_covers(ids: &[i64]) -> std::collections::HashMap<i64, String> {
-    let mut m = std::collections::HashMap::new();
+    steam_lojas(ids).0
+}
+
+/// As capas, e quais destes nao sao jogo (conteudo extra, programa, trilha, aparelho).
+fn steam_lojas(ids: &[i64]) -> (std::collections::HashMap<i64, String>, Vec<i64>) {
+    let (mut m, mut fora) = (std::collections::HashMap::new(), vec![]);
     if ids.is_empty() {
-        return m;
+        return (m, fora);
     }
     let u = base("TG_STEAM_API", "https://api.steampowered.com");
     let q = json!({"ids": ids.iter().map(|i| json!({"appid": i})).collect::<Vec<_>>(),
@@ -148,11 +157,15 @@ pub fn steam_covers(ids: &[i64]) -> std::collections::HashMap<i64, String> {
     let r = done("Steam", agent().get(&format!("{u}/IStoreBrowseService/GetItems/v1")).query("input_json", &q.to_string()).call()).unwrap_or_default();
     for g in r["response"]["store_items"].as_array().unwrap_or(&vec![]) {
         let a = &g["assets"];
+        // 0 jogo, 1 demonstracao, 2 mod; o resto e video, extra, programa, trilha...
+        if let (Some(id), Some(3..)) = (g["appid"].as_i64(), g["type"].as_i64()) {
+            fora.push(id);
+        }
         if let (Some(id), Some(f), Some(n)) = (g["appid"].as_i64(), a["asset_url_format"].as_str(), a["library_capsule"].as_str().or(a["header"].as_str())) {
             m.insert(id, format!("https://shared.akamai.steamstatic.com/store_item_assets/{}", f.replace("${FILENAME}", n)));
         }
     }
-    m
+    (m, fora)
 }
 
 /// Compara nomes sem ligar para maiusculas, espacos e pontuacao.
@@ -532,6 +545,17 @@ mod tests {
                 Ok(v) if v.iter().any(|x| x["exact"] == true) => println!("ok   {k} {q}: {} imagens", v.len()),
                 Ok(v) => { println!("SEM  {k} {q}: {} imagens, nenhuma com o nome igual", v.len()); ruim.push(k) }
                 Err(e) => { println!("ERRO {k} {q}: {e}"); ruim.push(k) }
+            }
+        }
+        // a barra de cada aba: so pode vir o tipo dela
+        for (k, q, tipos) in [("anime", "shingeki", &["anime", "filme"][..]), ("ler", "solo leveling", &["manga", "manhua", "manhwa"]), ("ler", "tales of demons", &["manga", "manhua", "manhwa"]),
+            ("serie", "severance", &["serie"]), ("filme", "interstellar", &["filme"]), ("jogo", "elden ring", &["jogo"]), ("jogo", "wallpaper engine", &["jogo"])] {
+            match search(k, q) {
+                Ok(v) => {
+                    println!("ok   barra {k} {q}: {:?}", v.iter().map(|x| format!("{} ({})", x["title"].as_str().unwrap_or(""), x["kind"].as_str().unwrap_or(""))).collect::<Vec<_>>());
+                    if v.is_empty() && q != "wallpaper engine" || v.iter().any(|x| !tipos.contains(&x["kind"].as_str().unwrap_or(""))) { ruim.push("barra") }
+                }
+                Err(e) => { println!("ERRO barra {k}: {e}"); ruim.push("barra") }
             }
         }
         match search("manhua", "Tales of Demons and Gods") {

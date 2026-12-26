@@ -28,15 +28,62 @@ const ABA={animes:['anime'],series:['serie'],filmes:['filme'],mangas:LER,jogos:[
 const STA={filmes:{andamento:'Vendo',quero:'Para ver',completo:'Vistos'},jogos:{andamento:'Jogando',completo:'Zerados'},animes:{completo:'Completos',pausado:'Pausados'},series:{completo:'Completas',pausado:'Pausadas'},mangas:{andamento:'Lendo',completo:'Completos',pausado:'Pausados'}};
 const daAba=a=>itens.filter(i=>ABA[a].includes(i.kind)&&(a!=='mangas'||!f.kind||i.kind===f.kind));
 const abaDe=k=>Object.keys(ABA).find(a=>ABA[a].includes(k));
+/* ---------- a busca de cada aba: o que ja esta na estante e o que da para adicionar, so do tipo da aba ---------- */
+const BQP={animes:'Procurar anime',series:'Procurar série',filmes:'Procurar filme',mangas:'Procurar mangá, manhua ou manhwa',jogos:'Procurar jogo'};
+const palavras=t=>semAc(t||'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+/* quantas letras de diferença entre a palavra e o começo de outra; trocar duas vizinhas conta uma */
+function difere(a,b,max){
+  let p2=[],p=[...Array(b.length+1).keys()];
+  for(let i=1;i<=a.length;i++){const l=[i];for(let j=1;j<=b.length;j++){l[j]=Math.min(p[j]+1,l[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])l[j]=Math.min(l[j],p2[j-2]+1)}
+    if(Math.min(...l)>max)return 99;p2=p;p=l}
+  return Math.min(...p.slice(Math.max(1,a.length-max)));
+}
+function achaEst(l,q){
+  const p=palavras(q),ts=p.split(' ').filter(Boolean),j=p.replace(/ /g,'');if(!j)return[];
+  const n=l.map(i=>({i,t:palavras(i.title),x:palavras(i.title+' '+(i.alt||''))})),ord=v=>v.sort((a,b)=>b.t.startsWith(p)-a.t.startsWith(p)||b.x.includes(p)-a.x.includes(p)||b.i.updated-a.i.updated).map(x=>x.i);
+  const c=n.filter(({x})=>ts.every(t=>x.includes(t))||j.length>2&&x.replace(/ /g,'').includes(j));
+  /* só aceita letra trocada quando nada bateu certinho */
+  return ord(c.length?c:n.filter(({x})=>ts.every(t=>x.includes(t)||t.length>3&&x.split(' ').some(w=>difere(t,w,t.length>6?2:1)<=(t.length>6?2:1)))));
+}
+let bq={k:'',l:null,erro:''},bqT=0,bqPc=null,bqPcT=0;const bqC=new Map();
+const bqK=()=>`${pag}|${f.kind}|${palavras(f.q)}`,naEst=x=>itens.find(i=>i.source===x.source&&i.source_id===x.source_id)||(x.kind==='jogo'?limpo(x.title)&&itens.find(i=>i.kind==='jogo'&&limpo(i.title)===limpo(x.title)):x.mal_id&&itens.find(i=>i.kind===x.kind&&i.mal_id===x.mal_id));
+/* tudo o que veio de fora, sem o que é de outro tipo */
+function bqFora(){
+  const ts=pag==='mangas'&&f.kind?[f.kind]:ABA[pag],pc=pag==='jogos'&&bqPc?achaEst(bqPc,f.q):[],v=[...pc,...(bq.k===bqK()&&bq.l||[])].filter(x=>ts.includes(x.kind)),ja=new Set;
+  return v.filter(x=>{const c=x.kind==='jogo'?limpo(x.title)||x.source_id:x.source+x.source_id;return!ja.has(c)&&ja.add(c)});
+}
+function bqV(){
+  const fora=bqFora(),est=achaEst(daAba(pag),f.q),fim=bq.k===bqK()&&(bq.l||bq.erro),curto=palavras(f.q).length<2;
+  /* o catálogo conhece outros nomes da mesma obra: se ela já é sua, aparece em cima */
+  for(const x of fora.slice(0,8)){const i=naEst(x);if(i&&ABA[pag].includes(i.kind)&&!est.includes(i))est.push(i)}
+  const nv=fora.filter(x=>!naEst(x)).slice(0,24);
+  return`${est.length?`<h2>Na sua estante</h2><div class="estante">${est.map(livro).join('')}</div>`:''}
+  <h2 ${est.length?'style="margin-top:34px"':''}>Para adicionar</h2>${nv.length?`<div class="res bqr">${nv.map(x=>`<div class="k-${x.kind}"><div class="capa">${capa(x)}</div><div class="tit">${esc(x.title)}${(x.kind==='serie'||x.source==='imdb')&&x.alt?` (${esc(x.alt)})`:''}</div>${x.loja?`<small class="mute">No seu PC, ${esc(x.loja)}</small>`:''}<button class="bt" data-a="bqadd" data-s="${esc(x.source)}" data-id="${esc(x.source_id)}" aria-label="Adicionar ${esc(x.title)}">Adicionar</button></div>`).join('')}</div>`:''}
+  ${bq.erro&&fim?`<p class="erro">${esc(bq.erro)}</p>`:curto?'<p class="mute">Escreva mais uma letra para procurar fora da sua estante.</p>':!fim?`<p class="mute" ${nv.length?'style="margin-top:18px"':''}>Procurando…</p>`:nv.length?'':`<p class="mute">${est.length?'Não achei mais nada com esse nome.':`Não achei nada com esse nome. ${pag==='animes'||pag==='mangas'?'Tente o título em inglês ou japonês (romaji).':'Tente o título original.'}`}</p>`}`;
+}
+function bqD(){const q=f.q.trim(),g=$('#grade');if(!g)return;
+  /* a primeira letra e a última apagada trocam a tela toda; no meio, só os resultados */
+  if(!q||$('#bqf')&&!$('#bqf').hidden||pag==='mangas'&&!$('#bqk').firstChild)return render();
+  casa(g,Object.assign(document.createElement('div'),{innerHTML:bqV()}))}
+function busca(ja){
+  clearTimeout(bqT);const k=bqK(),q=f.q.trim(),p=pag;
+  if(p==='jogos'&&q&&Date.now()-bqPcT>12e4){bqPcT=Date.now();call('pc_games').then(l=>{bqPc=l;if(pag==='jogos'&&f.q.trim())bqD()}).catch(()=>{})}
+  if(palavras(q).length>1&&bq.k!==k){
+    if(bqC.has(k))bq={k,l:bqC.get(k),erro:''};
+    else bqT=setTimeout(async()=>{let r;try{r={k,l:await call('search',{kind:p==='mangas'?f.kind||'ler':ABA[p][0],q}),erro:''};if(bqC.size>60)bqC.clear();bqC.set(k,r.l)}catch(e){r={k,l:null,erro:String(e)}}
+      if(pag===p&&bqK()===k){bq=r;bqD()}},ja?0:450);
+  }
+  bqD();
+}
 function aba(a){
   const l=daAba(a),n=k=>l.filter(i=>i.status===k).length,ts=ABA.mangas.filter(k=>itens.some(i=>i.kind===k));
   if(l.length&&(f.st[a]==null||f.st[a]&&!n(f.st[a])))f.st[a]=n('andamento')?'andamento':'';
   const cs=Object.fromEntries([...Object.entries(ST).filter(([k])=>n(k)).map(([k,t])=>[k,`${STA[a][k]||t} <span class="num">${n1(n(k))}</span>`]),['',`Todos <span class="num">${n1(l.length)}</span>`].map((x,i)=>i&&a==='series'?x.replace('Todos','Todas'):x)]);
   const bxb=a==='jogos'?'<button class="bt" data-a="area">Da Área de Trabalho</button>':'<button class="bt" data-a="baixados">Pasta dos baixados</button>',mal=a==='animes'||a==='mangas'?`<button class="bt" data-a="malu">${conf.mal_user?'Atualizar do MyAnimeList':'Trazer do MyAnimeList'}</button>`:'',vz=!itens.some(i=>ABA[a].includes(i.kind));
+  const q=f.q.trim(),kd=a==='mangas'&&(ts.length>1||q||f.kind)?`<div class="filtros sf">${chips({'':'Todos',...Object.fromEntries((q||f.kind?ABA.mangas:ts).map(k=>[k,KINDS[k]]))},f.kind,'f-kind')}</div>`:'';
   return`<div class="topo"><h1>${PAG[a]}</h1><div class="linha">${a==='animes'?'<button class="bt" data-a="pag" data-v="temporada">Da temporada</button>':''}${bxb}${mal}<button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div></div>
-  ${vz?`<div class="vazio" style="margin-top:26px"><h2 style="margin:0">${{animes:'Nenhum anime ainda',series:'Nenhuma série ainda',filmes:'Nenhum filme ainda',mangas:'Nenhum mangá ainda',jogos:'Nenhum jogo ainda'}[a]}</h2><p>${{animes:'Adicione o que você está vendo ou traga a sua lista do MyAnimeList.',series:'Adicione uma série e o app avisa quando sair episódio.',filmes:'Adicione um filme para ver depois ou para guardar os que já viu.',mangas:'Mangás, manhuas e manhwas ficam aqui. Adicione um ou traga a sua lista do MyAnimeList.',jogos:'Adicione um jogo e o app conta as horas sozinho. Os instalados no PC aparecem na busca.'}[a]}</p><button class="bt p" data-a="add" data-k="${ABA[a][0]}">Adicionar</button></div>`
-  :`<div class="filtros">${chips(cs,f.st[a],'f-st')}</div><div class="filtros seg">${a==='mangas'&&ts.length>1?chips({'':'Todos',...Object.fromEntries(ts.map(k=>[k,KINDS[k]]))},f.kind,'f-kind'):''}<input id="f-q" type="search" placeholder="Procurar em ${PAG[a]}" aria-label="Procurar em ${PAG[a]}" value="${esc(f.q)}">
-  <select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',...(a==='filmes'||a==='jogos'?{}:{novos:'Mais novidades'}),...(a==='jogos'?{}:{resta:'Falta menos'}),...(a==='jogos'?{horas:'Mais horas'}:{}),nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select></div><div id="grade">${grade()}</div>`}`;
+  <div class="bq"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2a5 5 0 1 0 0 10A5 5 0 0 0 7 2zM10.7 10.7 14.5 14.5"/></svg><input id="f-q" type="search" autocomplete="off" spellcheck="false" placeholder="${BQP[a]}" aria-label="${BQP[a]}" value="${esc(f.q)}"></div>
+  <div id="bqk">${kd}</div>${vz?'':`<div class="filtros sf" id="bqf" ${q?'hidden':''}>${chips(cs,f.st[a],'f-st')}<select id="f-ord" aria-label="Ordem">${Object.entries({recente:'Mexi por último',...(a==='filmes'||a==='jogos'?{}:{novos:'Mais novidades'}),...(a==='jogos'?{}:{resta:'Falta menos'}),...(a==='jogos'?{horas:'Mais horas'}:{}),nota:'Maior nota',nome:'Nome'}).map(([k,t])=>`<option value="${k}" ${f.ord===k?'selected':''}>${t}</option>`).join('')}</select></div>`}<div id="grade">${q?bqV():vz?`<div class="vazio"><h2 style="margin:0">${{animes:'Nenhum anime ainda',series:'Nenhuma série ainda',filmes:'Nenhum filme ainda',mangas:'Nenhum mangá ainda',jogos:'Nenhum jogo ainda'}[a]}</h2><p>${{animes:'Procure pelo nome ali em cima ou traga a sua lista do MyAnimeList.',series:'Procure pelo nome ali em cima. O app avisa quando sair episódio.',filmes:'Procure pelo nome ali em cima, para ver depois ou para guardar os que já viu.',mangas:'Mangás, manhuas e manhwas ficam aqui. Procure pelo nome ali em cima ou traga a sua lista do MyAnimeList.',jogos:'Procure pelo nome ali em cima e o app conta as horas sozinho. Os instalados no PC também aparecem.'}[a]}</p></div>`:grade()}</div>`;
 }
 
 /* ---------- pagina de um jogo ---------- */
@@ -289,11 +336,10 @@ function semana(ds,ag){
 /* "Faltam 6 episódios, umas 2 h 24 min" */
 function faltaT(i){const r=resta(i);if(!r||!r.n||i.status==='largado')return'';if(i.kind==='filme')return i.minutes?`Dura ${dur(i.minutes*60)}`:'';return`${r.n===1?'Falta':'Faltam'} ${pl(r.n,read(i)?'capítulo':'episódio',read(i)?'capítulos':'episódios')}, ${dur(r.s)}`}
 function grade(){
-  const q=f.q.toLowerCase().trim();
-  const st=f.st[pag],l=(ABA[pag]?daAba(pag):itens).filter(i=>(!st||q||i.status===st)&&(!q||(i.title+' '+(i.alt||'')).toLowerCase().includes(q)));
+  const st=f.st[pag],l=(ABA[pag]?daAba(pag):itens).filter(i=>!st||i.status===st);
   const o={recente:(a,b)=>b.updated-a.updated,novos:(a,b)=>(faltam(b)||0)-(faltam(a)||0),nota:(a,b)=>(b.score||0)-(a.score||0),resta:(a,b)=>(resta(a)?.s||1e12)-(resta(b)?.s||1e12),horas:(a,b)=>b.played-a.played,nome:(a,b)=>a.title.localeCompare(b.title)}[f.ord];
   const tt=['animes','series','filmes'].includes(pag)&&l.reduce((a,i)=>a+(i.status==='largado'?0:resta(i)?.s||0),0);
-  return l.length?`${tt>3600?`<p class="mute" style="margin-bottom:20px">Para terminar ${l.length===1?'este':'estes'}, faltam ${dur(tt)}.</p>`:''}<div class="estante">${l.sort(o).map(livro).join('')}</div>`:`<p class="mute">${itens.length?'Nada com esse nome aqui.':'A estante está vazia. Use Adicionar para começar.'}</p>`;
+  return l.length?`${tt>3600?`<p class="mute" style="margin-bottom:20px">Para terminar ${l.length===1?'este':'estes'}, faltam ${dur(tt)}.</p>`:''}<div class="estante">${l.sort(o).map(livro).join('')}</div>`:`<p class="mute">${itens.length?'Nada aqui.':'A estante está vazia. Use Adicionar para começar.'}</p>`;
 }
 function sortear(){
   const T=+so.t,G={leve:['Comedy','Slice of Life','Romance','Music','Sports','Family'],acao:['Action','Adventure','Mecha','Thriller','MOBA'],historia:['Drama','Mystery','Psychological','Fantasy','Sci-Fi','Science-Fiction','Supernatural','Horror','Crime']}[so.m];
@@ -383,7 +429,7 @@ function add(){
 }
 /* o mesmo jogo ja na estante, vindo de outro lugar */
 const limpo=t=>(t||'').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g,'');
-const igual=x=>itens.find(i=>i.source===x.source&&i.source_id===x.source_id)||itens.find(i=>i.kind==='jogo'&&limpo(i.title)===limpo(x.title));
+const igual=x=>itens.find(i=>i.source===x.source&&i.source_id===x.source_id)||itens.find(i=>i.kind==='jogo'&&limpo(x.title)&&limpo(i.title)===limpo(x.title));
 async function jogosPc(){
   const eu=++nb,r=$('#res');r.innerHTML='<p class="mute" style="margin-top:18px">Procurando os jogos instalados…</p>';
   try{const l=await call('pc_games');if(eu!==nb||!$('#res'))return;ad.res=l;const novos=l.filter(x=>!igual(x)).length;
@@ -788,13 +834,15 @@ const A={
   jogospc(){ad.kind='jogo';ad.q='';add()},
   async liga(b){const x=ad.res[b.dataset.n],t=igual(x);await call('save_item',{item:{id:t.id,link:t.link||x.link,exe:t.exe||x.exe,cover:t.cover||x.cover||null}});b.disabled=true;b.textContent='Na estante';await loadItens();render();aviso(`${t.title} ligado à ${x.loja}.`)},
   async todos(b){b.disabled=true;let n=0;for(const x of ad.res)if(!igual(x)){const{loja,...y}=x;try{await call('save_item',{item:{...y,status:'quero'}});n++}catch{}}await loadItens();render();jogosPc();aviso(`${pl(n,'jogo entrou','jogos entraram')} na estante.`)},
+  async bqadd(b){const x=bqFora().find(x=>x.source===b.dataset.s&&x.source_id===b.dataset.id);if(!x)return;b.disabled=true;const{info,loja,...y}=x;
+    try{const id=await call('save_item',{item:{...y,status:'quero'}});await loadItens();render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;throw e}},
   async pega(b){const deB=bxv;const x={...ad.res[b.dataset.n]};delete x.info;delete x.loja;b.disabled=true;x.status=exV?'andamento':'quero';const ev=exV;
     try{const id=await call('save_item',{item:x});b.textContent='Na estante';if(ev){exV=null;await call('ext_aponta',{chave:ev.chave,id})}await loadItens();if(ev){$('#dlg').close();render();return aviso(`${x.title} entrou na estante. O app já sabe que é ${ev.nome}.`)}if(deB){bxv=false;janBaix(await call('baixados_liga',{chave:null,id:null,voltar:false}));render();return aviso(`${x.title} entrou na estante.`)}render();aviso(`${x.title} entrou na estante.`,'Marcar onde parei',()=>ficha(item(id)))}catch(e){b.disabled=false;aviso(e)}},
   async mais(b){const i=item(b.dataset.id),p=proximo(i);if(!p)return;    await call('bump',{id:i.id,...p});await loadItens();await render();
     aviso(p.status==='completo'?`Terminou ${i.title}.`:`${i.title}: ${onde({...i,...p}).toLowerCase()}`,'Desfazer',()=>tenta(async()=>{await call('desfaz',{id:i.id,ev:null});await loadItens();render()}),...(['anime','serie','filme'].includes(i.kind)&&conf.nota_ep!=='0'?['Dar nota',()=>tenta(()=>call('nota_pede',{id:i.id,temp:p.season,num:p.progress}))]:[]))},
   async ir(b){const i=item(b.dataset.id);if(i.kind!=='jogo')return call('open_url',{url:i.link});await call('jogar',{id:i.id});aviso(`Abrindo ${i.title}…`)},
   async apagar(b){if(b.dataset.ok){await call('del_item',{id:+b.dataset.id});$('#dlg').close();await loadItens();render();aviso('Saiu da estante.')}else{b.dataset.ok=1;b.textContent='Apaga também o histórico. Clique de novo para confirmar'}},
-  'f-kind':b=>{f.kind=b.dataset.v;render()},'f-st':b=>{f.st[pag]=b.dataset.v;f.q='';render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
+  'f-kind':b=>{f.kind=b.dataset.v;if(f.q.trim()){render();busca(true)}else render()},'f-st':b=>{f.st[pag]=b.dataset.v;f.q='';render()},'so-t':b=>{so.t=b.dataset.v;marca(b)},'so-m':b=>{so.m=b.dataset.v;marca(b)},sortear,
   per:b=>{per=b.dataset.v;render()},met:b=>{met=b.dataset.v;render()},ano:b=>{ano+=+b.dataset.v;render()},
   async ocultar(b){const id=+b.dataset.id;await call('hide_track',{id,hidden:true});render();aviso('Não conta mais.','Desfazer',()=>tenta(async()=>{await call('hide_track',{id,hidden:false});render()}))},
   async desocultar(){for(const x of await call('hidden_tracks'))await call('hide_track',{id:x.id,hidden:false});render()},
@@ -887,7 +935,13 @@ document.addEventListener('submit',e=>{e.preventDefault();const t=e.target;tenta
   if(t.id==='nt'){await call('add_task',{item:t.g.value?+t.g.value:null,name:t.n.value.trim(),period:t.p.value});await render();$('#nt input').focus()}
   if(t.dataset.l){const b=$('button',t);b.disabled=true;b.textContent='Trazendo…';try{await trouxe(call('import_'+t.dataset.l,{user:t.u.value}))}finally{b.disabled=false;b.textContent='Trazer'}}
 })});
-document.addEventListener('input',e=>{const D=e.target.dataset;if(D.jp)return mexeJ(e.target);if(D.j){jm[D.j]=+e.target.value;if(D.j!=='desde')e.target.nextElementSibling.textContent=e.target.value+'%';return}if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='pgq')pgD();if(e.target.id==='aj-q'){ajQ=e.target.value;ajF()}if(e.target.id==='exq'){exQ=e.target.value;exR()}if(e.target.id==='lsq'){lsQ=e.target.value;lsD()}if(e.target.id==='c-q'){cq=e.target.value;cn=60;desClips()}if(e.target.id==='f-q'){f.q=e.target.value;$('#grade').innerHTML=grade()}});
+document.addEventListener('input',e=>{const D=e.target.dataset;if(D.jp)return mexeJ(e.target);if(D.j){jm[D.j]=+e.target.value;if(D.j!=='desde')e.target.nextElementSibling.textContent=e.target.value+'%';return}if(e.target.id==='forca'){conf.forca=e.target.value;tema()}if(e.target.id==='pgq')pgD();if(e.target.id==='aj-q'){ajQ=e.target.value;ajF()}if(e.target.id==='exq'){exQ=e.target.value;exR()}if(e.target.id==='lsq'){lsQ=e.target.value;lsD()}if(e.target.id==='c-q'){cq=e.target.value;cn=60;desClips()}if(e.target.id==='f-q'){f.q=e.target.value;busca()}});
+/* Ctrl+F vai para a busca da tela; Esc limpa */
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'){const c=$('#f-q')||$('#c-q')||$('#aj-q');if(c&&!$('#dlg').open){e.preventDefault();c.focus();c.select()}}
+  else if(e.target.id==='f-q'&&e.key==='Escape'){e.preventDefault();if(f.q){e.target.value=f.q='';busca()}else e.target.blur()}
+  else if(e.target.id==='f-q'&&e.key==='Enter'){e.preventDefault();if(bq.erro)bq.k='';busca(true)}
+});
 document.addEventListener('change',e=>{const t=e.target;tenta(async()=>{
   if(t.id==='teo'){te.ord=t.value;$('#teg').innerHTML=temG()}
   else if(t.id==='ntt'){ntT=+t.value;ntX=0;ntS=null;notasD()}else if(t.id==='ntx'){ntX=+t.value;ntS=null;notasD()}
